@@ -1,0 +1,62 @@
+namespace scarlit.cli
+
+// Noticing that the app's files changed, by comparing their sizes and modification times
+// with the last look. No file-system events: a look costs a few milliseconds for an app folder.
+
+/// One file of the app, as the watcher saw it.
+@derive(Eq, Show)
+pub struct FileStamp {
+    pub path: str
+    pub modified_ns: i64
+    pub len: u64
+}
+
+/// What changed between two looks at the app's folder.
+@derive(Copy, Eq, Show)
+pub enum Change {
+    Nothing
+    /// Only other files, such as a CSV: rerunning is enough.
+    Data
+    /// A `.blood` file: the app must be rebuilt.
+    Code
+}
+
+/// Every file in `dir` and its subfolders, skipping folders whose names start with a dot
+/// (`.scarlit` holds the builds, `.git` and `.blood` are tools' own).
+pub fn scan_app(dir: str) -> Vec<FileStamp> needs { std.sys.Fs } {
+    let files: Vec<FileStamp> = []
+    scan_into(dir, mut files)
+    files
+}
+
+priv fn scan_into(dir: str, mut files: Vec<FileStamp>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for entry in entries {
+        let path = std.path.join(dir, entry.name)
+        if entry.kind is .Dir {
+            if !entry.name.starts_with(".") { scan_into(path, mut files) }
+        } else {
+            let stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+            files.push(FileStamp { path, modified_ns: stat.modified.ns, len: stat.len })
+        }
+    }
+}
+
+/// Compares two looks at the app's folder.
+pub fn change_between(before: Vec<FileStamp>, after: Vec<FileStamp>) -> Change {
+    if before == after {
+        return .Nothing
+    }
+    if code_files(before) != code_files(after) {
+        return .Code
+    }
+    .Data
+}
+
+priv fn code_files(files: Vec<FileStamp>) -> Vec<FileStamp> {
+    let code: Vec<FileStamp> = []
+    for file in files {
+        if file.path.ends_with(".blood") { code.push(file.clone()) }
+    }
+    code
+}

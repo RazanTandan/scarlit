@@ -7,6 +7,12 @@ priv layer Rerun.Echo: Rerun {
     }
 }
 
+/// For tests: a build that is always ready, at a fixed version.
+priv layer Builds.AtVersion(version: u64): Builds {
+    fn latest() -> Build { Build.Ready { exe: "app.exe" } }
+    fn refresh() -> u64 { version }
+}
+
 const LOCAL: str = "Host: 127.0.0.1:8501"
 const JSON_POST: str = "Host: 127.0.0.1:8501\r\nContent-Type: application/json"
 
@@ -15,7 +21,7 @@ priv fn body_text(r: http.Response) -> str {
 }
 
 test "the page is served at /" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Get, "/", LOCAL)
         assert r.status == 200
         assert r.content_type.starts_with("text/html")
@@ -24,7 +30,7 @@ test "the page is served at /" {
 }
 
 test "a rerun passes the tab's values to the app and returns its answer" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"4"}}"#)
         assert r.status == 200
         assert r.content_type == "application/json"
@@ -33,7 +39,7 @@ test "a rerun passes the tab's values to the app and returns its answer" {
 }
 
 test "a rerun passes the clicked button to the app" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{},"clicked":"button:Save"}"#)
         assert body_text(r) == r#"{"values":{},"clicked":"button:Save"}"#
     }
@@ -55,7 +61,7 @@ test "the page script never sets HTML from text" {
 }
 
 test "two tabs' reruns do not affect each other" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let a = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"1"}}"#)
         let b = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"9"}}"#)
         let a_again = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"1"}}"#)
@@ -66,7 +72,7 @@ test "two tabs' reruns do not affect each other" {
 }
 
 test "a rerun that is not valid JSON is refused" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Post, "/rerun", JSON_POST, "{not json")
         assert r.status == 400
         assert body_text(r).contains("not valid JSON")
@@ -74,14 +80,14 @@ test "a rerun that is not valid JSON is refused" {
 }
 
 test "a rerun that is not sent as JSON is refused" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Post, "/rerun", "Host: 127.0.0.1:8501\r\nContent-Type: text/plain", r#"{"values":{}}"#)
         assert r.status == 415
     }
 }
 
 test "a request addressed to another host name is refused" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         let r = http.call(.Get, "/", "Host: evil.example:8501")
         assert r.status == 403
     }
@@ -95,8 +101,27 @@ test "only this computer's names count as local" {
     assert !is_local_host("", 8501)
 }
 
+test "the version tells a tab whether to rerun" {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
+        let r = http.call(.Get, "/version", LOCAL)
+        assert r.status == 200
+        assert r.content_type == "application/json"
+        assert body_text(r) == r#"{"version":7}"#
+    }
+}
+
+test "the version is refused to another host name" {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
+        assert http.call(.Get, "/version", "Host: evil.example:8501").status == 403
+    }
+}
+
+test "the page script reruns when the version changes" {
+    assert page_html().contains("fetch(\"/version\"")
+}
+
 test "an unknown path is not found" {
-    provide { Rerun.Echo, Server(8501) } {
+    provide { Builds.AtVersion(7), Rerun.Echo, Server(8501) } {
         assert http.call(.Get, "/nope", LOCAL).status == 404
     }
 }

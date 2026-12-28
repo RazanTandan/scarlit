@@ -1,0 +1,41 @@
+namespace scarlit.cli
+
+test "run takes an app" {
+    assert parse_args(["run", "examples/hello"]) == .Some(Command { path: "examples/hello" })
+}
+
+test "run can be told not to open the browser" {
+    assert parse_args(["run", "examples/hello", "--no-browser"]) == .Some(Command { path: "examples/hello", open_browser: false })
+}
+
+test "anything else shows the usage" {
+    assert parse_args([]) == .None
+    assert parse_args(["run"]) == .None
+    assert parse_args(["serve", "examples/hello"]) == .None
+    assert parse_args(["run", "examples/hello", "--fast"]) == .None
+}
+
+test "an app is a folder with a package.blood" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("apps/sales")?
+        std.sys.Fs.write("apps/sales/package.blood", std.bytes.of_str("Package {}"))?
+        assert app_dir("apps/sales")? == "apps/sales"
+    }
+}
+
+test "a .blood file stands for its folder" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("apps/sales")?
+        std.sys.Fs.write("apps/sales/package.blood", std.bytes.of_str("Package {}"))?
+        assert app_dir("apps/sales/sales.blood")? == "apps/sales"
+    }
+}
+
+test "a folder without a package.blood is not an app" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("apps/empty")?
+        let found = try { app_dir("apps/empty")? } catch { std.NotFound { .. } => "not found" }
+        assert found == "not found"
+        assert not_an_app_message("apps/empty").contains("no package.blood")
+    }
+}

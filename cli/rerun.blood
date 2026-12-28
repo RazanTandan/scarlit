@@ -9,19 +9,27 @@ pub service Rerun {
     fn rerun(input: scarlit.Input) -> str
 }
 
-/// The real one: runs the built app as a child process, so a crash in app code
-/// ends only this rerun, never the server.
-pub layer Rerun.Child(move exe: str): Rerun needs { std.sys.Process } {
+/// The real one: runs the latest build as a child process, so a crash in app code
+/// ends only this rerun, never the server. If the latest build failed, answers with its error.
+pub layer Rerun.Child: Rerun needs { Builds, std.sys.Process } {
     fn rerun(input: scarlit.Input) -> str {
-        let cmd = std.sys.command(exe)
-        cmd.args = [std.json.encode(input)]
-        cmd.timeout_ns = RERUN_TIMEOUT_NS
-        let out = std.sys.Process.run(cmd) catch {
-            std.sys.Nonzero { output } => return error_json(crash_message(output))
-            std.sys.IoError { kind, .. } => return error_json(start_message(kind, exe))
+        match Builds.latest() {
+            .Ready { exe } => run_app(exe, input)
+            .Failed { message } => error_json(message)
         }
-        out.stdout
     }
+}
+
+/// Runs the program `exe` with this tab's input and returns what it printed: the page as JSON.
+pub fn run_app(exe: str, input: scarlit.Input) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(exe)
+    cmd.args = [std.json.encode(input)]
+    cmd.timeout_ns = RERUN_TIMEOUT_NS
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => return error_json(crash_message(output))
+        std.sys.IoError { kind, .. } => return error_json(start_message(kind, exe))
+    }
+    out.stdout
 }
 
 /// The browser's answer when the app could not draw the page.
@@ -35,8 +43,10 @@ pub fn error_json(message: str) -> str {
 }
 
 /// What to show when the app ran but failed: its own error output, which holds a crash's message.
+/// A crash's backtrace is left out: it lists memory addresses, which do not help an app author.
 pub fn crash_message(output: std.sys.Output) -> str {
-    let said = if output.stderr.trim().is_empty() { output.stdout.trim() } else { output.stderr.trim() }
+    let printed = if output.stderr.trim().is_empty() { output.stdout } else { output.stderr }
+    let said = printed.split("backtrace:")[0].trim()
     let how = match output.status {
         .Code { code } => "exit code $code"
         .Signal { number } => "signal $number"

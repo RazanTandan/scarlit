@@ -1,0 +1,118 @@
+namespace scarlit.cli
+
+// Building the app, and rebuilding it when its code changes.
+
+/// The latest build of the app.
+@derive(Eq, Show)
+pub enum Build {
+    Ready { exe: str }
+    Failed { message: str }
+}
+
+/// The app's builds, as the server sees them.
+pub service Builds {
+    /// The latest build, for running a rerun.
+    fn latest() -> Build
+    /// Looks at the app's files and rebuilds the app if its code changed. Returns the app's
+    /// version, which goes up whenever a file changes, so open tabs know to rerun.
+    fn refresh() -> u64
+}
+
+/// What `Builds.Watching` remembers between looks.
+priv struct Watch {
+    version: u64 = 0
+    files: Vec<FileStamp> = []
+    latest: Build = Build.Failed { message: "The app has not been built yet." }
+    builds: u64 = 0
+}
+
+/// The real one: watches the app in `dir` and builds it with `blood build`.
+pub layer Builds.Watching(move dir: str): Builds needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let state: std.sync.Shared<std.sync.Mutex<Watch>> = std.sync.Shared.new_mutex<Watch>(Watch {})
+
+    fn latest() -> Build {
+        std.sync.Shared.with_mutex(state, { w => w.latest.clone() })
+    }
+
+    fn refresh() -> u64 {
+        let files = scan_app(dir)
+        let change = std.sync.Shared.with_mutex(state, { w => change_between(w.files, files) })
+        if change is .Code {
+            let number = std.sync.Shared.with_mutex(state, { mut w =>
+                w.builds = w.builds + 1
+                w.builds
+            })
+            let build = build_app(dir, number)
+            std.sync.Shared.with_mutex(state, { mut w => w.latest = build.clone() })
+        }
+        std.sync.Shared.with_mutex(state, { mut w =>
+            w.files = files.clone()
+            if change != .Nothing { w.version = w.version + 1 }
+            w.version
+        })
+    }
+}
+
+/// Builds the app in `dir` as build number `number`, and deletes the programs of older builds.
+/// Each build gets its own file name, because Windows cannot replace a program file that has run.
+pub fn build_app(dir: str, number: u64) -> Build needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let out_dir = std.path.join(dir, ".scarlit")
+    std.sys.Fs.make_dir_all(out_dir) catch {
+        std.sys.IoError { .. } => return Build.Failed { message: "Could not create the folder $out_dir." }
+    }
+    let name = program_name(number)
+    let cmd = std.sys.command("blood")
+    cmd.args = ["build", "--dev", "-o", std.path.join(".scarlit", name)]
+    cmd.cwd = dir.clone()
+    std.sys.Stdio.eprintln("Building $dir ...")
+    let started = std.sys.Clock.now()
+    let _ = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => {
+            let message = build_failed_message(output)
+            std.sys.Stdio.eprintln("$message\n")
+            return Build.Failed { message }
+        }
+        std.sys.IoError { .. } => {
+            let message = "Could not run `blood`. Is Blood installed and on PATH?"
+            std.sys.Stdio.eprintln(message)
+            return Build.Failed { message }
+        }
+    }
+    std.sys.Stdio.eprintln("Built in ${seconds_since(started)} s.")
+    remove_old_programs(out_dir, number)
+    Build.Ready { exe: std.path.join(out_dir, name) }
+}
+
+/// The page's message for a build that failed: what to do, then Blood's own error output.
+pub fn build_failed_message(output: std.sys.Output) -> str {
+    let said = "${output.stdout.trim()}\n${output.stderr.trim()}".trim()
+    "The app did not build. Fix the error and save: the page updates by itself.\n\n$said"
+}
+
+/// The file name of build number `number`: `app-3.exe` on Windows, `app-3` elsewhere.
+pub fn program_name(number: u64) -> str {
+    if std.os.target() is .Windows { "app-$number.exe" } else { "app-$number" }
+}
+
+/// Whether `file`, in the builds folder, belongs to a build other than `number`
+/// (its program, or on Windows its `.pdb` debug file).
+pub fn is_old_program(file: str, number: u64) -> bool {
+    let current = "app-$number"
+    file.starts_with("app") && file != current && !file.starts_with("$current.")
+}
+
+/// Deletes older builds' files. One still in use is left for next time.
+priv fn remove_old_programs(out_dir: str, number: u64) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(out_dir) catch { std.sys.IoError { .. } => return }
+    for entry in entries {
+        if is_old_program(entry.name, number) {
+            std.sys.Fs.remove(std.path.join(out_dir, entry.name)) catch { std.sys.IoError { .. } => () }
+        }
+    }
+}
+
+/// Seconds since the clock read `started`, to one decimal place.
+priv fn seconds_since(started: u64) -> str needs { std.sys.Clock } {
+    let tenths = (std.sys.Clock.now() - started) / 100_000_000
+    "${tenths / 10}.${tenths % 10}"
+}

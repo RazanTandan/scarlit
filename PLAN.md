@@ -58,7 +58,7 @@ write over a running `.exe`, so each rebuild needs a new file name.
 **`http`** (Blood's own package). It has HTTP/1.1, routing, SSE and WebSockets, and it listens on `127.0.0.1`
 by default (I checked). `blood-web` says it may change entirely or be removed, and has no server.
 
-No WebSockets: the page sends input changes with an ordinary POST and receives "reload" signals over SSE.
+No WebSockets: the page sends input changes with an ordinary POST, and asks `GET /version` four times a second to learn that the app changed (see Phase 3 below).
 That's simpler, and it avoids WebSocket handshakes, which use Blood's unaudited `std.crypto`.
 
 ### 5. Packages to reuse
@@ -68,7 +68,7 @@ That's simpler, and it avoids WebSocket handshakes, which use Blood's unaudited 
 | Web server | `http` (Blood's own) | Needs network, file and clock capabilities, granted in the manifest |
 | CSV | `csv` (Blood's own) | Fast and low-level; Scarlit wraps it in `read_csv(path) -> Table` |
 | Escaping for server-made HTML | `html` (Blood's own) | For the error page only |
-| Watching files (Phase 3) | `watch` (Blood's own) | Needs FFI permission |
+| Watching files (Phase 3) | **none**: Scarlit compares file sizes and modification times | `watch` (Blood's own) needs FFI permission; not needed for a small app folder |
 | JSON | `std.json` | Built in |
 | Line chart | **none**: the built-in page script draws it as SVG | [hemocharts](https://github.com/fcaravaca/hemocharts) works on 0.0.25, but it is a young third-party package. Keep it as an option for more chart types later. |
 
@@ -121,7 +121,7 @@ That breaks "an error shows on the page and does not crash the server" if app co
 ### The design: a server that runs the app once per rerun
 
 ```
-browser  <-- HTTP + SSE -->  scarlit run (server, file watcher)  -- runs per rerun -->  app.exe (the user's app)
+browser  <-- HTTP -->  scarlit run (server, file watcher)  -- runs per rerun -->  app.exe (the user's app)
 ```
 
 1. `scarlit run examples/sales` builds the app with `blood build` and starts a server on `127.0.0.1:8501`.
@@ -133,7 +133,7 @@ browser  <-- HTTP + SSE -->  scarlit run (server, file watcher)  -- runs per rer
 5. The server sends that JSON back. The script redraws the page without reloading, using `textContent`,
    never `innerHTML`, so all user text is escaped by design.
 6. If `app.exe` crashes, times out or fails to build, the server shows its error on the page, readably, and keeps running.
-7. Phase 3: the server watches the app's folder, rebuilds to a new `.exe` name on save, and tells open tabs to rerun over SSE.
+7. Phase 3: when a tab asks for the version, the server looks at the app's folder, rebuilds to a new `.exe` name if a `.blood` file changed, and answers with a new version, so open tabs rerun.
 
 Start by sending the whole page each time, as IDEA.md says. Each input's ID is built from its type and label.
 A button's value is true only for the rerun its click caused.
@@ -161,10 +161,11 @@ scarlit/
     *_tests.blood
   cli/                    the `scarlit` command
     package.blood
-    main.blood            `scarlit run DIR`
-    server.blood          page shell, POST /rerun, GET /events (SSE)
-    runner.blood          builds the app, runs one rerun as a child process
-    watch.blood           Phase 3: rebuild on save
+    main.blood            `scarlit run <folder or .blood file> [--no-browser]`
+    server.blood          page shell, POST /rerun, GET /version
+    rerun.blood           runs one rerun as a child process
+    watch.blood           noticing changed files
+    builds.blood          building and rebuilding the app
     assets.blood          the built-in HTML, CSS and JS
     *_tests.blood
   examples/
@@ -175,7 +176,7 @@ scarlit/
 
 ### Dependencies
 
-Only Blood's own `http`, `csv`, `html` and `watch` (Phase 3), plus `std`. No third-party Blood packages, no JavaScript packages.
+Only Blood's own `http`, `csv` and `html`, plus `std`. No third-party Blood packages, no JavaScript packages.
 
 ## Known risks found in Phase 0
 
@@ -193,3 +194,19 @@ Only Blood's own `http`, `csv`, `html` and `watch` (Phase 3), plus `std`. No thi
 1. **Design:** the app runs as a child process once per rerun.
 2. **Chart:** drawn by the built-in page script as SVG, with no dependency.
 3. **Phase 1 scope:** includes the `scarlit` server and the runner, not just the library.
+
+## Phase 3 notes (2026-12-28)
+
+- **No SSE and no `watch` package.** Each open tab asks `GET /version` four times a second. That request is when
+  the server compares the app folder's file sizes and modification times with its last look. A changed `.blood`
+  file means a rebuild, any changed file means a new version, and a new version makes the tab rerun with its
+  own input values. SSE in `http` goes through its streaming internals, and `watch` needs FFI permission;
+  polling is a few lines on each side and is tested on Blood's in-memory file system.
+- **The server works on one thread.** A rebuild happens inside the `/version` request that noticed the change,
+  so reruns wait for it. Nothing is shared between threads.
+- **A new tab waits for its first `/version` answer before its first rerun**, so it never draws an out-of-date build.
+- **Measured on this machine** (gallery example, headless Edge): save to updated page 2.2–2.3 s, of which
+  Blood's rebuild is 1.8–2.2 s. A build error shows 1.4–1.6 s after the save. That is over the 2-second aim
+  of Phase 0 because of the rebuild itself. Blood's compiler daemon would help, but it runs only on Linux and macOS.
+- Errors on the page: a failed build shows Blood's own message with file, line and column. A crash shows
+  Blood's trap message without the backtrace of memory addresses.

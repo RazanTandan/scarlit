@@ -1,0 +1,31 @@
+namespace scarlit.cli
+
+test "each build gets its own program name" {
+    let name = program_name(3)
+    assert name.starts_with("app-3")
+    assert name != program_name(4)
+}
+
+test "only other builds' files are old" {
+    assert is_old_program("app-2.exe", 3)
+    assert is_old_program("app-2.pdb", 3)
+    assert is_old_program("app.exe", 3)
+    assert is_old_program("app-13.exe", 3)
+    assert !is_old_program("app-3.exe", 3)
+    assert !is_old_program("app-3.pdb", 3)
+    assert !is_old_program("app-3", 3)
+    assert !is_old_program("notes.txt", 3)
+}
+
+test "a failed build's message says what to do, then shows Blood's error" {
+    let output = std.sys.Output {
+        status: .Code { code: 1 }
+        stdout: ""
+        stderr: "[check] rejected type_mismatch at app.blood:4:17\nerror: 1 definition(s) refused\n"
+        timed_out: false
+        elapsed_ms: 900
+    }
+    let message = build_failed_message(output)
+    assert message.starts_with("The app did not build. Fix the error and save")
+    assert message.ends_with("app.blood:4:17\nerror: 1 definition(s) refused")
+}

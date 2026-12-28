@@ -2,12 +2,15 @@ namespace scarlit.cli
 
 const ROUTE_PAGE: u32 = 0
 const ROUTE_RERUN: u32 = 1
+const ROUTE_VERSION: u32 = 2
 
-/// The browser side: the page at `/`, and one rerun for each POST to `/rerun`.
-pub layer Server(port: u16): http.App needs { Rerun } {
+/// The browser side: the page at `/`, one rerun for each POST to `/rerun`, and the app's
+/// version at `/version`, which each open tab asks for four times a second.
+pub layer Server(port: u16): http.App needs { Rerun, Builds } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", ROUTE_PAGE)?
         b.add(.Post, "/rerun", ROUTE_RERUN)?
+        b.add(.Get, "/version", ROUTE_VERSION)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -15,11 +18,18 @@ pub layer Server(port: u16): http.App needs { Rerun } {
         if !is_local_host(req.header("Host") ?? "", port) {
             return http.Response.text(403, "Scarlit only answers requests addressed to this computer.\n")
         }
-        if req.route_id == ROUTE_RERUN {
-            return answer_rerun(req)
+        match req.route_id {
+            ROUTE_RERUN => answer_rerun(req)
+            ROUTE_VERSION => json_response(200, std.json.encode(VersionAnswer { version: Builds.refresh() }))
+            _ => http.Response.text(200, page_html()).with_content_type("text/html; charset=utf-8")
         }
-        http.Response.text(200, page_html()).with_content_type("text/html; charset=utf-8")
     }
+}
+
+/// The answer to `/version`. A tab reruns when the number changes.
+@derive(std.Json, Eq, Show)
+pub struct VersionAnswer {
+    pub version: u64
 }
 
 /// Whether a request was addressed to this computer. Checking this stops other websites

@@ -35,9 +35,13 @@ pub fn page_html() -> str {
   .sc-chart .sc-line { fill: none; stroke: #c92a2a; stroke-width: 2; }
   .sc-chart .sc-dot { fill: #c92a2a; }
   .sc-chart text { font-size: 12px; fill: #57606a; }
+  #sc-status { position: fixed; top: 0.75rem; right: 0.75rem; background: #fff8c5; border: 1px solid #d4a72c;
+               border-radius: 6px; padding: 0.25rem 0.75rem; font-size: 0.875rem; }
+  #sc-status:empty { display: none; }
 </style>
 </head>
 <body>
+<div id="sc-status" role="status"></div>
 <main id="app"><p>Loading...</p></main>
 <script>
 (function () {
@@ -47,6 +51,8 @@ pub fn page_html() -> str {
   var clicked = "";     // the ID of a button clicked since the last rerun was sent
   var busy = false;     // a rerun is on its way
   var again = false;    // an input changed while it was
+  var version = null;   // the app version this tab last drew
+  var status = document.getElementById("sc-status");
 
   // Asks the server to rerun the app with this tab's values, one request at a time.
   function rerun() {
@@ -299,7 +305,30 @@ pub fn page_html() -> str {
     button.onclick = function () { clicked = el.id; rerun(); };
   }
 
-  rerun();
+  // Asks the server four times a second whether the app changed: its code was saved and rebuilt,
+  // or one of its other files changed. If so, reruns with this tab's values, which it keeps.
+  // The server looks at the app's files when asked, and rebuilds before answering, so the
+  // first rerun waits for the first answer: a new tab never draws an out-of-date build.
+  var lost = false;     // the last ask got no answer: the server stopped
+  function watch() {
+    var slow = setTimeout(function () { status.textContent = "Rebuilding..."; }, 400);
+    fetch("/version")
+      .then(function (response) { return response.json(); })
+      .then(function (answer) {
+        clearTimeout(slow);
+        status.textContent = "";
+        if (lost || answer.version !== version) { rerun(); }
+        lost = false;
+        version = answer.version;
+      }, function () {
+        clearTimeout(slow);
+        lost = true;
+        status.textContent = "Lost contact with the Scarlit server. This page reconnects when it runs again.";
+      })
+      .then(function () { setTimeout(watch, 250); });
+  }
+
+  watch();
 })();
 </script>
 </body>

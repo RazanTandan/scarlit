@@ -3,21 +3,44 @@ namespace scarlit.cli
 /// The port Scarlit serves on, on 127.0.0.1 only.
 const PORT: u16 = 8501
 
-/// `scarlit run <app folder>`: builds the app, then serves it until Ctrl+C.
+const USAGE: str = "Usage: scarlit run <app folder or .blood file> [--no-browser]"
+
+/// What `scarlit` was asked to do.
+@derive(Eq, Show)
+pub struct Command {
+    pub path: str
+    pub open_browser: bool = true
+}
+
+/// `scarlit run <app>`: builds the app, opens it in the browser, and serves it until Ctrl+C,
+/// rebuilding whenever its code is saved.
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let args = std.os.args()
-        if args.len() != 2 || (args.get_cloned(0) ?? "") != "run" {
-            std.sys.Stdio.eprintln("Usage: scarlit run <app folder>")
+        let .Some(command) = parse_args(std.os.args()) else {
+            std.sys.Stdio.eprintln(USAGE)
             return 2
         }
-        let dir = args.get_cloned(1) ?? "."
-        let .Some(exe) = build_app(dir) else { return 1 }
-        std.sys.Stdio.eprintln("Scarlit is serving $dir at http://127.0.0.1:${PORT}/  (Ctrl+C stops it)")
-        provide { Rerun.Child(exe), Server(PORT) } {
-            http.serve(PORT) catch {
+        let dir = app_dir(command.path) catch {
+            std.NotFound { .. } => {
+                std.sys.Stdio.eprintln(not_an_app_message(command.path))
+                return 1
+            }
+        }
+        let listener = http.listen(PORT) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Stdio.eprintln("Could not serve on port ${PORT}. Is another program using it?")
+                return 1
+            }
+        }
+        defer { std.sys.Net.close(move listener) ?? () }
+        let url = "http://127.0.0.1:${PORT}/"
+        provide { Builds.Watching(dir.clone()), Rerun.Child, Server(PORT) } {
+            let _ = Builds.refresh()
+            std.sys.Stdio.eprintln("Scarlit is serving $dir at $url  (Ctrl+C stops it)")
+            if command.open_browser { open_browser(url) }
+            http.serve_on(listener, http.ServeOptions {}, { _ => .Continue }) catch {
                 std.sys.IoError { .. } => {
-                    std.sys.Stdio.eprintln("Could not serve on port ${PORT}. Is another program using it?")
+                    std.sys.Stdio.eprintln("The server stopped because of a network error.")
                     return 1
                 }
                 _ => {
@@ -30,30 +53,45 @@ pub fn main() -> u8 {
     }
 }
 
-/// Builds the app in `dir` with `blood build` and returns the path of the program,
-/// or `.None` after printing why it could not.
-pub fn build_app(dir: str) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
-    let out_dir = std.path.join(dir, ".scarlit")
-    std.sys.Fs.make_dir_all(out_dir) catch {
-        std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("Could not create the folder $out_dir.")
-            return .None
-        }
+/// Reads `run <app> [--no-browser]`. Anything else is `.None`, so the usage is shown.
+pub fn parse_args(args: Vec<str>) -> Option<Command> {
+    if args.len() < 2 || args[0] != "run" {
+        return .None
     }
-    let name = if std.os.target() is .Windows { "app.exe" } else { "app" }
-    let cmd = std.sys.command("blood")
-    cmd.args = ["build", "--dev", "-o", std.path.join(".scarlit", name)]
-    cmd.cwd = dir.clone()
-    std.sys.Stdio.eprintln("Building $dir ...")
-    let _ = std.sys.Process.run(cmd) catch {
-        std.sys.Nonzero { output } => {
-            std.sys.Stdio.eprintln("The app did not build:\n${output.stdout}${output.stderr}")
-            return .None
-        }
-        std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("Could not run `blood`. Is Blood installed and on PATH?")
-            return .None
-        }
+    let command = Command { path: args[1].clone() }
+    for i in 2..args.len() {
+        if args[i] != "--no-browser" { return .None }
+        command.open_browser = false
     }
-    .Some(std.path.join(out_dir, name))
+    .Some(command)
+}
+
+/// The app's folder: `path` itself, or the folder of a `.blood` file. Fails when it has no
+/// `package.blood`, because only a package can be built.
+pub fn app_dir(path: str) -> str needs { std.sys.Fs } fails { std.NotFound } {
+    let dir = if path.ends_with(".blood") { std.path.parent(path) ?? "." } else { path.clone() }
+    let manifest = std.path.join(dir, "package.blood")
+    let found = std.sys.Fs.exists(manifest) ?? false
+    if !found {
+        fail std.NotFound {}
+    }
+    dir
+}
+
+pub fn not_an_app_message(path: str) -> str {
+    "$path is not a Scarlit app: there is no package.blood next to it. An app is a folder with a package.blood and a .blood file. See examples/hello for one."
+}
+
+/// Opens `url` in the default browser. If that fails, the address printed above is enough.
+priv fn open_browser(url: str) needs { std.sys.Process } {
+    let program = match std.os.target() {
+        .Windows => "explorer.exe"
+        .MacOs => "open"
+        _ => "xdg-open"
+    }
+    let cmd = std.sys.command(program)
+    cmd.args = [url.clone()]
+    cmd.timeout_ns = 10_000_000_000
+    // explorer.exe reports exit code 1 even when it opened the page, so the result is not checked.
+    let _ = std.sys.Process.run(cmd) catch { _ => std.sys.Output { status: .Unknown, stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 } }
 }
