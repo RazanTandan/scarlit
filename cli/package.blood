@@ -1,7 +1,7 @@
 // The `scarlit` command: builds an app, serves its page and runs it once per rerun.
 Package {
     name: "scarlit.cli"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "scarlit.cli.main"
     deps: [
         Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }

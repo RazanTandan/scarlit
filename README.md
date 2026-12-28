@@ -119,13 +119,20 @@ them a key: `ui.slider("Size", 0, 10, key: "size-2")`.
 
 An app is a folder with a `package.blood` and a `.blood` file, in a project of your own.
 
-**1. Build the `scarlit` command once**, from your clone of this repository:
+**1. Get the `scarlit` command.** Download it for your platform from the
+[latest release](https://github.com/RazanTandan/scarlit/releases/latest) (Linux x86_64, macOS on
+Apple silicon, Windows x86_64), unpack it, and put `scarlit` somewhere on your `PATH`.
+Each download has a `.sha256` file to check it against. You still need Blood installed:
+`scarlit` uses it to build your app.
+
+The programs are not signed. On macOS, if the system refuses to open it, run
+`xattr -d com.apple.quarantine scarlit` once. On Windows, SmartScreen may ask you to confirm.
+
+Or build it yourself from a clone of this repository:
 
 ```sh
-blood build scarlit.cli.main -o scarlit     # on Windows: -o scarlit.exe
+blood build scarlit.cli.main --release -o scarlit     # on Windows: -o scarlit.exe
 ```
-
-Put the program somewhere on your `PATH`, or call it by its full path.
 
 **2. Start an app** with a `package.blood`:
 
@@ -142,7 +149,7 @@ may do: Scarlit reads its command line (`Env`), writes the page to stdout (`Stdi
 when your app calls `read_csv` (`Fs`).
 
 ```sh
-blood pkg add github:RazanTandan/scarlit@v0.1.0 --path scarlit --caps Env,Fs,Stdio
+blood pkg add github:RazanTandan/scarlit@v0.2.0 --path scarlit --caps Env,Fs,Stdio
 ```
 
 **4. Write the app** in `hello.blood`:

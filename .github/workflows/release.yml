@@ -1,7 +1,8 @@
 name: Release
 
 # Builds the `scarlit` program for each platform Blood supports and attaches it to a release.
-# Publishing a release on GitHub starts it; "Run workflow" builds the files without releasing them.
+# Publishing a release on GitHub starts it, and each platform attaches its file when its build is done,
+# so a slow runner on one platform does not hold back the others. "Run workflow" builds without releasing.
 on:
   release:
     types: [published]
@@ -15,6 +16,8 @@ jobs:
     name: Build ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -24,6 +27,8 @@ jobs:
           - { platform: windows-x86_64, os: windows-2025 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # The official installers, from the same release tag as the compiler they install.
       - name: Install Blood 0.0.25 (Linux, macOS)
@@ -82,24 +87,14 @@ jobs:
             dist/*.tar.gz
           if-no-files-found: error
 
-  attach:
-    name: Attach to the release
-    if: github.event_name == 'release'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Write checksums
-        working-directory: dist
-        run: sha256sum scarlit-* > SHA256SUMS.txt
-
-      - name: Upload to the release
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --repo "${{ github.repository }}"
+        run: |
+          cd dist
+          for file in scarlit-*; do
+            if command -v sha256sum > /dev/null; then sha256sum "$file" > "$file.sha256"; else shasum -a 256 "$file" > "$file.sha256"; fi
+          done
+          gh release upload "${{ github.event.release.tag_name }}" scarlit-* --clobber --repo "${{ github.repository }}"

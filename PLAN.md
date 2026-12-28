@@ -210,3 +210,22 @@ Only Blood's own `http`, `csv` and `html`, plus `std`. No third-party Blood pack
   of Phase 0 because of the rebuild itself. Blood's compiler daemon would help, but it runs only on Linux and macOS.
 - Errors on the page: a failed build shows Blood's own message with file, line and column. A crash shows
   Blood's trap message without the backtrace of memory addresses.
+
+## Phase 5: v0.2.0 (approved 2026-12-29)
+
+Bar and pie charts, the air dashboard example (its data file stays local), and ready-made `scarlit` downloads
+built by `.github/workflows/release.yml` for Linux x86_64, macOS arm64 and Windows x86_64.
+
+## Roadmap toward Streamlit (approved 2026-12-29)
+
+Streamlit has about 150 functions; Scarlit v0.2.0 has 13. The aim is the part most Streamlit apps use, not
+every function. Each phase ends with a working demo and waits for approval.
+
+| Phase | Adds |
+|---|---|
+| 6. Layout and text | sidebar, columns, tabs, expander; header, subheader, markdown, caption, code, divider; metric tiles; success, info and warning boxes |
+| 7. More inputs | checkbox, toggle, radio, multiselect, text area, decimal and range sliders, date input, download button, forms |
+| 8. State and speed | `session_state` and `cache_data`. Measure whether to keep the app process running between reruns. |
+| 9. Data and charts | sortable, scrollable data table; line, bar and area charts with several series; scatter; images; JSON |
+| 10. Bigger features | multiple pages, file upload, dark mode, progress and spinner, chat elements (demo against a local model, not Blood's TLS) |
+| 11. Launch | three polished demo apps, a GIF and video, a coverage table against Streamlit in the README |
