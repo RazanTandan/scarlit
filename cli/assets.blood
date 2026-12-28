@@ -140,7 +140,8 @@ pub fn page_html() -> str {
   "use strict";
   var app = document.getElementById("app");
   var sidebar = document.getElementById("sc-sidebar");
-  var values = {};      // this tab's input values, by input ID: the only state a tab has
+  var values = {};      // this tab's input values, by input ID
+  var state = {};       // what the app keeps between reruns (ui.set_state), as the last page left it
   var clicked = "";     // the ID of a button clicked since the last rerun was sent
   var busy = false;     // a rerun is on its way
   var again = false;    // an input changed while it was
@@ -151,7 +152,7 @@ pub fn page_html() -> str {
   function rerun() {
     if (busy) { again = true; return; }
     busy = true;
-    var body = { values: values, today: today() };
+    var body = { values: values, today: today(), state: state };
     if (clicked) { body.clicked = clicked; clicked = ""; }
     fetch("/rerun", {
       method: "POST",
@@ -159,7 +160,11 @@ pub fn page_html() -> str {
       body: JSON.stringify(body)
     })
       .then(function (response) { return response.json(); })
-      .then(draw)
+      .then(function (answer) {
+        // A page that failed leaves the state as it was, so fixing the error loses nothing.
+        if (!answer.error) { state = answer.state || {}; }
+        draw(answer);
+      })
       .catch(function (e) { draw({ error: "Lost contact with the Scarlit server (" + e.message + ")." }); })
       .then(function () {
         busy = false;

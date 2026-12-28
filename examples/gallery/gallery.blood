@@ -70,6 +70,30 @@ layer App: scarlit.App {
             ui.success("Signed up $email.")
         }
         ui.download_button("Download the table as CSV", sales_csv(sales, price), "sales.csv")
+
+        ui.header("State")
+        ui.caption("ui.state keeps values between reruns, for as long as this tab is open.")
+        let clicks: i64 = ui.state("clicks", 0)
+        if ui.button("Count a click") {
+            clicks = clicks + 1
+            ui.set_state("clicks", clicks)
+        }
+        ui.metric("Clicks so far", "$clicks")
+        let todo: Vec<str> = ui.state("todo", [])
+        let item = ""
+        let added = ui.form { ui =>
+            item = ui.text_input("To-do")
+            ui.form_submit_button("Add")
+        }
+        if added && !item.trim().is_empty() {
+            todo.push(item.trim())
+            ui.set_state("todo", todo)
+        }
+        if ui.button("Clear the list") {
+            todo = []
+            ui.forget_state("todo")
+        }
+        ui.markdown(todo_list(todo))
         ui.sidebar { ui =>
             ui.header("Sidebar")
             ui.text("Put filters here with ui.sidebar { ui => ... }.")
@@ -118,6 +142,16 @@ priv fn order_words(size: str, flavours: Vec<str>, posted: bool, wrapped: bool, 
     let wrap = if wrapped { ", gift wrapped" } else { "" }
     let off = (discount * 100.0 + 0.5).to_i64()
     "A $size box of $picked, $how$wrap, $off% off, for months $from to $to, on $day."
+}
+
+/// The to-do list as Markdown, one item per line.
+priv fn todo_list(todo: Vec<str>) -> str {
+    if todo.is_empty() { return "Nothing to do yet." }
+    let lines: Vec<str> = []
+    for item in todo {
+        lines.push("- $item")
+    }
+    std.text.join(lines, "\n")
 }
 
 /// The sales table as CSV, for the download button.
@@ -178,7 +212,7 @@ test "the gallery shows every kind of input and output" {
         for el in page.elements {
             kinds.push(el.kind)
         }
-        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar, .Checkbox, .Toggle, .Radio, .Multiselect, .TextArea, .DecimalSlider, .RangeSlider, .DateInput, .Form, .DownloadButton]
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar, .Checkbox, .Toggle, .Radio, .Multiselect, .TextArea, .DecimalSlider, .RangeSlider, .DateInput, .Form, .DownloadButton, .Metric]
         for kind in expected {
             assert kinds.contains(kind)
         }
@@ -248,5 +282,21 @@ test "the form says who signed up only when it is sent" {
             if el.kind == .Success && el.text.starts_with("Signed up") { success.push(el.text.clone()) }
         }
         assert success == ["Signed up ada@example.com."]
+    }
+}
+
+test "the click counter and the to-do list keep their state" {
+    provide { App } {
+        let milk: Vec<str> = ["Buy milk"]
+        let clicked = scarlit.draw_page(scarlit.Input.empty().keeping("clicks", 2i64).clicking("button:Count a click"))
+        assert clicked.state.get_cloned("clicks") == .Some("3")
+        let input = scarlit.Input.empty()
+            .keeping("todo", milk)
+            .with("text_input:To-do", "Call Ada")
+            .clicking("form_submit:Add")
+        let added = scarlit.draw_page(input)
+        assert added.state.get_cloned("todo") == .Some(r#"["Buy milk","Call Ada"]"#)
+        let cleared = scarlit.draw_page(scarlit.Input.empty().keeping("todo", milk).clicking("button:Clear the list"))
+        assert cleared.state.get_cloned("todo") == .None
     }
 }

@@ -6,6 +6,10 @@ pub service App {
     fn draw(mut ui: Ui)
 }
 
+/// The argument `scarlit run` starts an app with: the app then stays running and draws
+/// one page for each line of input, instead of one page and exit.
+pub const WORKER_FLAG: str = "--worker"
+
 /// Runs the app's `draw` once for `input` and returns the page it drew.
 pub fn draw_page(input: Input) -> Page needs { App } {
     let ui = Ui.new(input)
@@ -13,22 +17,72 @@ pub fn draw_page(input: Input) -> Page needs { App } {
     ui.page()
 }
 
-/// The body of an app's `main`, and its exit status. It reads the rerun input from the
-/// command line, draws the page once and prints it as JSON; `scarlit run` starts the app
-/// this way. If it cannot, it says why on stderr and returns 1.
+/// The answer to one rerun, as one line of JSON: the page, or `{"error": "..."}` if `text`
+/// is not a rerun input. JSON text never holds a raw line break, so it fits on one line.
+pub fn answer(text: str) -> str needs { App } {
+    let input = std.json.decode<Input>(text) catch {
+        std.json.Bad { .. } => return std.json.encode(BadInput { error: BAD_INPUT })
+    }
+    std.json.encode(draw_page(input))
+}
+
+const BAD_INPUT: str = "The rerun input is not valid JSON."
+
+@derive(std.Json)
+priv struct BadInput {
+    error: str
+}
+
+/// The body of an app's `main`, and its exit status. `scarlit run` starts the app with
+/// `--worker`: it then reads one rerun input per line on stdin and writes one page per line
+/// on stdout, until stdin closes. Given an input as its argument instead, it draws that
+/// page once and exits. If it cannot, it says why on stderr and returns 1.
 pub fn render() -> u8 needs { App, std.sys.Env, std.sys.Stdio } {
-    let .Some(text) = std.os.args().get_cloned(0) else {
+    let .Some(first) = std.os.args().get_cloned(0) else {
         std.sys.Stdio.eprintln("This is a Scarlit app. Start it with: scarlit run <app folder>")
         return 1
     }
-    let input = std.json.decode<Input>(text) catch {
-        std.json.Bad { .. } => {
-            std.sys.Stdio.eprintln("The rerun input is not valid JSON.")
-            return 1
+    if first == WORKER_FLAG { return serve_reruns() }
+    let page = answer(first)
+    if page.starts_with("{\"error\"") {
+        std.sys.Stdio.eprintln(BAD_INPUT)
+        return 1
+    }
+    write_line(page)
+}
+
+/// Answers rerun inputs from stdin, one per line, until stdin closes.
+priv fn serve_reruns() -> u8 needs { App, std.sys.Stdio } {
+    let pending = std.bytes.Bytes.with_capacity(64 * 1024)
+    while true {
+        let got = std.sys.Stdio.read_in(mut pending) catch { std.sys.IoError { .. } => return 1 }
+        if got == 0 { return 0 }
+        for line in take_lines(mut pending) {
+            if write_line(answer(line)) != 0 { return 1 }
         }
     }
-    let page = draw_page(input)
-    std.sys.Stdio.write_out(std.json.encode(page)) catch {
+    0
+}
+
+/// Removes the complete lines from the front of `pending` and returns them, without their
+/// line breaks. A partial line at the end stays for the next read.
+pub fn take_lines(mut pending: std.bytes.Bytes) -> Vec<str> {
+    let lines: Vec<str> = []
+    let view = pending.view_of()
+    let start: u64 = 0
+    let end = view.find_byte(0, view.len(), '\n')
+    while end < view.len() {
+        lines.push(std.text.from_utf8_lossy(view[start..end]).trim())
+        start = end + 1
+        end = view.find_byte(start, view.len(), '\n')
+    }
+    pending.consume(start)
+    lines
+}
+
+/// Writes `text` and a line break to stdout. Returns the exit status: 0, or 1 if it could not.
+priv fn write_line(text: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$text\n")) catch {
         std.sys.IoError { .. } => {
             std.sys.Stdio.eprintln("Could not write the page to stdout.")
             return 1

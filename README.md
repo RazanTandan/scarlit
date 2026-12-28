@@ -164,6 +164,53 @@ ui.expander("Show the table") { ui => ui.table(rows) }
 A block cannot pass a failure out with `?`. Load your data before the blocks, as
 [examples/air](examples/air/air.blood) does, or catch the failure inside the block.
 
+### State
+
+`draw` starts from the top on every rerun, so a plain `let` starts over each time. To keep a value
+between reruns, such as a counter or a list the reader builds, keep it in the tab's state:
+
+```blood
+let clicks: i64 = ui.state("clicks", 0)        // 0 the first time
+if ui.button("Count a click") {
+    clicks = clicks + 1
+    ui.set_state("clicks", clicks)
+}
+ui.text("Clicked $clicks times.")
+```
+
+| Call | Does |
+|---|---|
+| `ui.state(key, default)` | The value kept under `key`, or `default` if there is none yet |
+| `ui.set_state(key, value)` | Keeps `value` for the next reruns. Later `ui.state` calls in this rerun see it too |
+| `ui.forget_state(key)` | Forgets it, so `ui.state` gives the default again |
+
+Any type with `@derive(std.Json)` can be kept: numbers, text, lists, your own structs. Each tab has its
+own state. It lasts while the tab is open, also when you edit and rebuild the app, and starts over
+when the tab is reloaded or closed.
+
+### Loading data once
+
+Your app keeps running between reruns, so a `let` in its layer runs once, when the app starts, and
+`draw` reuses it on every rerun. Use it for anything slow to load:
+
+```blood
+layer App: scarlit.App needs { std.sys.Fs } {
+    let sales: SalesFile = read_sales("sales.csv")      // once, not on every rerun
+
+    fn draw(mut ui: scarlit.Ui) {
+        match sales {
+            .Ready { table } => ui.table(table)
+            .Failed { message } => ui.error(message)
+        }
+    }
+}
+```
+
+Scarlit starts the app again when any file in its folder changes, so a new `sales.csv` is read
+without restarting anything. A layer's `let` needs a type, and a loader that can fail returns the
+failure as a value, as `read_air` in [examples/air](examples/air/air.blood) does. That dashboard
+went from 229 ms to 22 ms per rerun.
+
 ## Write your own app
 
 An app is a folder with a `package.blood` and a `.blood` file, in a project of your own.
@@ -231,19 +278,24 @@ like [examples/hello](examples/hello), and run `blood run scarlit.cli.main -- ru
 ## How it works
 
 ```
-browser tab  ──POST /rerun, GET /version──▶  scarlit run  ──one process per rerun──▶  your app
-             ◀──────── the page as JSON ────                ◀──── prints the page ────
+browser tab  ──POST /rerun, GET /version──▶  scarlit run  ──one line per rerun──▶  your app (stays running)
+             ◀──────── the page as JSON ────                ◀──── the page, one line ────
 ```
 
 1. `scarlit run` builds your app with `blood build` and serves one page on `127.0.0.1:8501`.
-2. The page's small built-in script sends this tab's input values with every change.
-3. Scarlit runs your app once with those values. `draw` runs from top to bottom and the app prints
-   the page as JSON. The script draws it without reloading.
-4. Each rerun is its own process, so a crash ends that rerun and the server keeps running.
+2. The page's small built-in script sends this tab's input values and state with every change.
+3. Scarlit passes them to your app, which keeps running between reruns. `draw` runs from top to
+   bottom and the app answers with the page as JSON. The script draws it without reloading.
+4. Your app runs in its own process, so a crash ends that rerun and the server keeps running: the
+   page shows the app's error, and the next rerun starts the app again. A rerun that takes longer
+   than 10 seconds is stopped the same way.
 5. The page asks for the app's version four times a second. That is when Scarlit looks at your files,
-   rebuilds if a `.blood` file changed, and tells the tab to rerun.
+   rebuilds if a `.blood` file changed, and tells the tab to rerun. Any change in the app's folder
+   starts the app again, so what it loaded once is loaded fresh.
+6. What your app prints with `eprintln` shows in the terminal.
 
-The server keeps no state for tabs: each tab holds its own input values, so tabs are independent by design.
+The server keeps no state for tabs: each tab holds its own input values and state and sends them
+with every rerun, so tabs are independent by design.
 
 ## Safety
 

@@ -1,0 +1,56 @@
+namespace scarlit
+
+test "state starts at its default" {
+    let ui = Ui.new(Input.empty())
+    let count: i64 = ui.state("count", 0)
+    assert count == 0
+}
+
+test "state comes back from the tab's last rerun" {
+    let ui = Ui.new(Input.empty().keeping("count", 3i64))
+    let count: i64 = ui.state("count", 0)
+    assert count == 3
+}
+
+test "a value kept in this rerun is read back in it and sent to the tab" {
+    let ui = Ui.new(Input.empty().keeping("count", 3i64))
+    ui.set_state("count", 4i64)
+    let count: i64 = ui.state("count", 0)
+    assert count == 4
+    assert ui.page().state.get_cloned("count") == .Some("4")
+}
+
+test "state the app does not touch is kept as it was" {
+    let ui = Ui.new(Input.empty().keeping("name", "Ada"))
+    assert ui.page().state.get_cloned("name") == .Some("\"Ada\"")
+}
+
+test "forgotten state gives the default again and is not sent back" {
+    let ui = Ui.new(Input.empty().keeping("count", 3i64))
+    ui.forget_state("count")
+    let count: i64 = ui.state("count", 0)
+    assert count == 0
+    assert ui.page().state.is_empty()
+}
+
+test "a kept value that no longer reads as the type gives the default" {
+    let ui = Ui.new(Input.empty().keeping("count", "three"))
+    let count: i64 = ui.state("count", 0)
+    assert count == 0
+}
+
+test "lists and structs can be kept" {
+    let ui = Ui.new(Input.empty())
+    let todo: Vec<str> = ui.state("todo", [])
+    todo.push("Buy milk")
+    ui.set_state("todo", todo)
+    let again: Vec<str> = ui.state("todo", [])
+    assert again == ["Buy milk"]
+}
+
+test "state goes to the browser as JSON and is left out when empty" {
+    let empty = Ui.new(Input.empty())
+    assert !std.json.encode(empty.page()).contains("state")
+    let kept = Ui.new(Input.empty().keeping("n", 1i64))
+    assert std.json.encode(kept.page()).contains(r#""state":{"n":"1"}"#)
+}

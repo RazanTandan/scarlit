@@ -16,6 +16,8 @@ pub service Builds {
     /// Looks at the app's files and rebuilds the app if its code changed. Returns the app's
     /// version, which goes up whenever a file changes, so open tabs know to rerun.
     fn refresh() -> u64
+    /// The app's version as of the last `refresh`, without looking at its files again.
+    fn version() -> u64
 }
 
 /// What `Builds.Watching` remembers between looks.
@@ -32,6 +34,10 @@ pub layer Builds.Watching(move dir: str): Builds needs { std.sys.Fs, std.sys.Pro
 
     fn latest() -> Build {
         std.sync.Shared.with_mutex(state, { w => w.latest.clone() })
+    }
+
+    fn version() -> u64 {
+        std.sync.Shared.with_mutex(state, { w => w.version })
     }
 
     fn refresh() -> u64 {

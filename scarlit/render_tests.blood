@@ -45,3 +45,27 @@ test "the browser's input is read from JSON" {
     let input = std.json.decode<Input>(r#"{"values": {"slider:N": "3", "slider:M": "x"}}"#)?
     assert input == Input.empty().with("slider:N", "3").with("slider:M", "x")
 }
+
+test "an answer is the page as one line of JSON" {
+    provide { Demo } {
+        let line = answer(std.json.encode(Input.empty().with("slider:N", "3")))
+        assert !line.contains("\n")
+        assert std.json.decode<Page>(line)?.elements.get(1)?.text == "n is 3"
+    }
+}
+
+test "an answer to input that is not JSON is an error, not a crash" {
+    provide { Demo } {
+        assert answer("not json") == r#"{"error":"The rerun input is not valid JSON."}"#
+    }
+}
+
+test "complete lines are taken and a partial line waits for more" {
+    let pending = std.bytes.Bytes.with_capacity(64)
+    pending.push_str("{\"a\":1}\n{\"b\":2}\r\n{\"c\"")
+    assert take_lines(mut pending) == ["{\"a\":1}", "{\"b\":2}"]
+    assert take_lines(mut pending) == []
+    pending.push_str(":3}\n")
+    assert take_lines(mut pending) == ["{\"c\":3}"]
+    assert pending.len() == 0
+}

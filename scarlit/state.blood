@@ -1,0 +1,23 @@
+namespace scarlit
+
+// A tab's state: values an app keeps between reruns, such as a counter or a list the reader built.
+// Each tab has its own. The browser holds it and sends it with every rerun, so it lasts while the
+// tab is open, also when the app is rebuilt, and is gone when the tab is closed or reloaded.
+// Values travel as JSON, so any type with `@derive(std.Json)` can be kept.
+
+/// The value kept under `key`, or `default` if nothing is kept there yet. Also `default` when the
+/// kept value no longer reads as this type, for example after the app changed what it keeps.
+pub fn Ui.state<T: std.Json>(ui: Ui, key: str, move default: T) -> T {
+    let .Some(text) = ui.page.state.get_cloned(key) else { return default }
+    std.json.decode<T>(text) catch { std.json.Bad { .. } => default }
+}
+
+/// Keeps `value` under `key` for the next reruns. Later calls to `ui.state` in this rerun see it too.
+pub fn Ui.set_state<T: std.Json>(mut ui: Ui, key: str, value: T) {
+    ui.page.state.insert(key.clone(), std.json.encode(value))
+}
+
+/// Forgets what is kept under `key`, so `ui.state` gives its default again.
+pub fn Ui.forget_state(mut ui: Ui, key: str) {
+    let _ = ui.page.state.remove(key)
+}

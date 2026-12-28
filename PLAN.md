@@ -259,3 +259,29 @@ every function. Each phase ends with a working demo and waits for approval.
   is for its whole package, so `claim_id`, `tab_value`, `collect` and `misplaced` take `ui` as an argument.
 - **Checked in a real browser:** a script drives headless Edge over its DevTools protocol through every new
   input on the gallery (18 checks), including that typing in a form does not rerun and that a download does not.
+
+## Phase 8 notes (2026-12-29)
+
+- **Measured first.** Each rerun started a new process: the hello app took about 50 ms per rerun, nearly
+  all of it starting the program; the air dashboard took 229 ms (dev build), mostly reading air.csv again.
+- **The app now stays running.** `scarlit run` starts it with `--worker`: it reads one rerun input per line
+  on stdin and writes one page per line on stdout. A spike first checked that Blood can keep a child process
+  in a layer (`Shared<Mutex<..>>` holding `Option<IoChild>`, taken out with `std.mem.take` and released with
+  `release_mutex_with` when the server stops). Reruns of the hello app now take 1-2 ms.
+- **Still isolated.** A crash or a rerun over 10 seconds stops only the app: the page shows why, and the next
+  rerun starts it again. The app is started again after a rebuild and after any file change in its folder,
+  and it exits by itself when the server stops, because its stdin closes. Its stderr, and any stdout line
+  that is not the page, go to the terminal.
+- **Apps built with Scarlit 0.2** do not know `--worker`; Scarlit sees that and runs them once per rerun.
+- **Caching is a layer `let`.** It runs once when the app starts, and the app restarts when its files change,
+  which is what Streamlit's `cache_data` is mostly used for. The air dashboard reads air.csv this way and
+  went from 229 ms to 22 ms per rerun. Blood has no type-erased values, so a keyed cache of any type inside
+  the library is not possible without JSON round trips; an app that needs one can keep a `Shared<Mutex<Map>>`
+  in its layer. A layer `let` needs a type and cannot use `??` directly: call a function that returns a value.
+- **State is per tab and lives in the browser.** `ui.state`, `ui.set_state` and `ui.forget_state` keep JSON
+  values in `Page.state`; the page sends them back with the next rerun (`Input.state`). So state survives
+  rebuilds and app restarts, tabs never see each other's, and the server stays stateless. A page that failed
+  leaves the state as it was. A reload starts over, as in Streamlit.
+- **Checked in a real browser:** the gallery's click counter and to-do list (11 checks), including state
+  surviving a rebuild in the middle of the run and a reload starting fresh. By hand on a test app: a crash,
+  recovery, a timeout, a data file change and debug output.

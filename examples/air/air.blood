@@ -39,30 +39,55 @@ priv fn categories() -> Vec<str> {
 }
 
 layer App: scarlit.App needs { std.sys.Fs } {
+    // Read once, when the app starts, not on every rerun. Scarlit starts the app again
+    // when any file in its folder changes, so a new air.csv is read too.
+    let air: AirFile = read_air("air.csv")
+
     fn draw(mut ui: scarlit.Ui) {
         ui.title("Air quality in 31 cities")
         ui.text("Daily air quality and weather from August 2022 to November 2026. Pick a city and a measure in the sidebar; everything follows.")
-        try {
-            // Everything that can fail happens here, before the blocks: a block cannot pass a failure out.
-            let data = scarlit.read_csv("air.csv")?
-            let at = Columns.find(data)?
-            let regions = with_first(ALL_REGIONS, data.distinct("region")?)
-            let years = with_first(ALL_YEARS, data.distinct("year")?)
-            let pick = ui.sidebar { ui => pick_filters(mut ui, data, at, regions, years) }
-            let days = city_days(data, at, pick.city, pick.year, pick.measure)?
-            let year_before = city_days(data, at, pick.city, previous_year(pick.year), pick.measure)?
-            let ranked = city_averages(data, at, pick.area, pick.year, pick.measure)?
-
-            show_metrics(mut ui, pick, days, year_before, ranked)
-            ui.caption(about(pick, country_of(data, at, pick.city), days))
-            ui.tabs { ui =>
-                ui.tab("Trend") { ui => show_trend(mut ui, pick, days) }
-                ui.tab("AQI categories") { ui => show_categories(mut ui, pick, days) }
-                ui.tab("City ranking") { ui => show_ranking(mut ui, pick, ranked) }
-            }
-        } catch {
-            scarlit.LoadError { message } => ui.error(message)
+        match air {
+            .Ready { data, at, regions, years } => draw_dashboard(mut ui, data, at, regions, years)
+            .Failed { message } => ui.error(message)
         }
+    }
+}
+
+/// air.csv as the dashboard uses it, or why it could not be read.
+priv enum AirFile {
+    Ready { data: scarlit.Table, at: Columns, regions: Vec<str>, years: Vec<str> }
+    Failed { message: str }
+}
+
+priv fn read_air(path: str) -> AirFile needs { std.sys.Fs } {
+    try {
+        let data = scarlit.read_csv(path)?
+        let at = Columns.find(data)?
+        let regions = with_first(ALL_REGIONS, data.distinct("region")?)
+        let years = with_first(ALL_YEARS, data.distinct("year")?)
+        AirFile.Ready { data, at, regions, years }
+    } catch {
+        scarlit.LoadError { message } => AirFile.Failed { message }
+    }
+}
+
+priv fn draw_dashboard(mut ui: scarlit.Ui, data: scarlit.Table, at: Columns, regions: Vec<str>, years: Vec<str>) {
+    try {
+        // Everything that can fail happens here, before the blocks: a block cannot pass a failure out.
+        let pick = ui.sidebar { ui => pick_filters(mut ui, data, at, regions, years) }
+        let days = city_days(data, at, pick.city, pick.year, pick.measure)?
+        let year_before = city_days(data, at, pick.city, previous_year(pick.year), pick.measure)?
+        let ranked = city_averages(data, at, pick.area, pick.year, pick.measure)?
+
+        show_metrics(mut ui, pick, days, year_before, ranked)
+        ui.caption(about(pick, country_of(data, at, pick.city), days))
+        ui.tabs { ui =>
+            ui.tab("Trend") { ui => show_trend(mut ui, pick, days) }
+            ui.tab("AQI categories") { ui => show_categories(mut ui, pick, days) }
+            ui.tab("City ranking") { ui => show_ranking(mut ui, pick, ranked) }
+        }
+    } catch {
+        scarlit.LoadError { message } => ui.error(message)
     }
 }
 
@@ -427,12 +452,13 @@ priv fn all_of(elements: Vec<scarlit.Element>, kind: scarlit.Kind) -> Vec<scarli
     found
 }
 
-priv fn page_for(input: scarlit.Input) -> Vec<scarlit.Element> needs { scarlit.App } {
-    scarlit.draw_page(input).elements
+/// The page for `input`. The app starts here, so it reads the air.csv the test wrote.
+priv fn page_for(input: scarlit.Input) -> Vec<scarlit.Element> needs { std.sys.Fs } {
+    provide { App } { scarlit.draw_page(input).elements }
 }
 
 test "the filters sit in the sidebar and start with the first city over all years" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let page = page_for(scarlit.Input.empty())
         let side = all_of(page, .Sidebar)
@@ -447,7 +473,7 @@ test "the filters sit in the sidebar and start with the first city over all year
 }
 
 test "the tiles show the average, the worst day, the days over the limit and the rank" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let tiles = all_of(page_for(scarlit.Input.empty()), .Metric)
         assert tiles.len() == 4
@@ -459,7 +485,7 @@ test "the tiles show the average, the worst day, the days over the limit and the
 }
 
 test "a chosen year shows the change from the year before, where a fall is good news" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let average = all_of(page_for(scarlit.Input.empty().with("dropdown:Year", "2024")), .Metric)[0]
         assert average.text == "90.0"
@@ -469,7 +495,7 @@ test "a chosen year shows the change from the year before, where a fall is good 
 }
 
 test "the charts sit in three tabs" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let tabs = all_of(page_for(scarlit.Input.empty()), .Tab)
         let names: Vec<str> = []
@@ -481,7 +507,7 @@ test "the charts sit in three tabs" {
 }
 
 test "the pie chart counts the city's days in each category" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let pie = all_of(page_for(scarlit.Input.empty()), .PieChart)[0]
         assert pie.labels == categories()
@@ -490,7 +516,7 @@ test "the pie chart counts the city's days in each category" {
 }
 
 test "the ranking puts the highest average first" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let page = page_for(scarlit.Input.empty().with("dropdown:Year", "2024"))
         let bars = all_of(page, .BarChart)[0]
@@ -501,7 +527,7 @@ test "the ranking puts the highest average first" {
 }
 
 test "a region narrows the cities and the ranking" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let input = scarlit.Input.empty().with("dropdown:Region", "South Asia").with("dropdown:Measure", "Temperature")
         let page = page_for(input)
@@ -512,7 +538,7 @@ test "a region narrows the cities and the ranking" {
 }
 
 test "each measure keeps its own limit" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let limit = all_of(page_for(scarlit.Input.empty().with("dropdown:Measure", "PM2.5")), .NumberInput)[0]
         assert limit.number == 35.0
@@ -521,7 +547,7 @@ test "each measure keeps its own limit" {
 }
 
 test "a city with no days in the year shows a warning instead of tiles" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         with_air_csv()?
         let page = page_for(scarlit.Input.empty().with("dropdown:City", "Pune").with("dropdown:Year", "2023"))
         assert all_of(page, .Metric).is_empty()
@@ -530,7 +556,7 @@ test "a city with no days in the year shows a warning instead of tiles" {
 }
 
 test "a missing air.csv shows a readable error" {
-    provide { std.sys.MemFs, App } {
+    provide { std.sys.MemFs } {
         let page = page_for(scarlit.Input.empty())
         assert page[2].kind == .Error
         assert page[2].text == "There is no file air.csv in the app's folder."

@@ -11,6 +11,7 @@ priv layer Rerun.Echo: Rerun {
 priv layer Builds.AtVersion(version: u64): Builds {
     fn latest() -> Build { Build.Ready { exe: "app.exe" } }
     fn refresh() -> u64 { version }
+    fn version() -> u64 { version }
 }
 
 const LOCAL: str = "Host: 127.0.0.1:8501"

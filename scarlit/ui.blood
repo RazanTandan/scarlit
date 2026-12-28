@@ -12,7 +12,7 @@ pub struct Ui {
 }
 
 pub fn Ui.new(input: Input) -> Ui {
-    Ui { input: input.clone(), page: Page { elements: [] }, used_ids: [], blocks: [] }
+    Ui { input: input.clone(), page: Page { elements: [], state: input.state.clone() }, used_ids: [], blocks: [] }
 }
 
 /// The page drawn so far.

@@ -13,6 +13,9 @@ pub struct Input {
     /// Today in the reader's time zone, as `YYYY-MM-DD`.
     @std.Json(omit_empty)
     pub today: str = ""
+    /// The tab's state, as the last rerun left it: each value as JSON text, by key. See `Ui.state`.
+    @std.Json(omit_empty)
+    pub state: Map<str, str> = []
 }
 
 /// An `Input` with no values: what a tab sends the first time it loads.
@@ -35,6 +38,12 @@ pub fn Input.clicking(move input: Input, id: str) -> Input {
 /// The same input, sent on `day` (`YYYY-MM-DD`). Handy in tests.
 pub fn Input.on(move input: Input, day: str) -> Input {
     input.today = day.clone()
+    input
+}
+
+/// The same input, with the tab's state at `key` set to `value`. Handy in tests.
+pub fn Input.keeping<T: std.Json>(move input: Input, key: str, value: T) -> Input {
+    input.state.insert(key.clone(), std.json.encode(value))
     input
 }
 
@@ -158,4 +167,7 @@ pub struct Element {
 @derive(std.Json, Eq, Show)
 pub struct Page {
     pub elements: Vec<Element>
+    /// The tab's state after this rerun. The browser keeps it and sends it back with the next rerun.
+    @std.Json(omit_empty)
+    pub state: Map<str, str> = []
 }
