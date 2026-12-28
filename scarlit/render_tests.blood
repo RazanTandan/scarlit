@@ -1,0 +1,31 @@
+namespace scarlit
+
+priv layer Demo: App {
+    fn draw(mut ui: Ui) {
+        let n = ui.slider("N", 0, 5)
+        ui.text("n is $n")
+    }
+}
+
+test "draw_page runs the app's draw with the tab's values" {
+    provide { Demo } {
+        let page = draw_page(Input.empty().with("slider:N", "4"))
+        assert page.elements.len() == 2
+        assert page.elements.get(1)?.text == "n is 4"
+    }
+}
+
+test "the page is sent as JSON the browser script understands" {
+    let page = Page { elements: [Element { kind: .Text, text: "hi" }, Element { kind: .Slider, id: "slider:N", label: "N", max: 5, value: 2 }] }
+    assert std.json.encode(page) == r#"{"elements":[{"kind":"Text","text":"hi","min":0,"max":0,"value":0},{"kind":"Slider","id":"slider:N","label":"N","min":0,"max":5,"value":2}]}"#
+}
+
+test "text with quotes and markup stays plain text in the JSON" {
+    let page = Page { elements: [Element { kind: .Text, text: "<b>\"hi\"</b>" }] }
+    assert std.json.encode(page).contains(r#""text":"<b>\"hi\"</b>""#)
+}
+
+test "the browser's input is read from JSON" {
+    let input = std.json.decode<Input>(r#"{"values": {"slider:N": "3", "slider:M": "x"}}"#)?
+    assert input == Input.empty().with("slider:N", "3").with("slider:M", "x")
+}

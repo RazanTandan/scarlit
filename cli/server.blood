@@ -1,0 +1,47 @@
+namespace scarlit.cli
+
+const ROUTE_PAGE: u32 = 0
+const ROUTE_RERUN: u32 = 1
+
+/// The browser side: the page at `/`, and one rerun for each POST to `/rerun`.
+pub layer Server(port: u16): http.App needs { Rerun } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", ROUTE_PAGE)?
+        b.add(.Post, "/rerun", ROUTE_RERUN)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        if !is_local_host(req.header("Host") ?? "", port) {
+            return http.Response.text(403, "Scarlit only answers requests addressed to this computer.\n")
+        }
+        if req.route_id == ROUTE_RERUN {
+            return answer_rerun(req)
+        }
+        http.Response.text(200, page_html()).with_content_type("text/html; charset=utf-8")
+    }
+}
+
+/// Whether a request was addressed to this computer. Checking this stops other websites
+/// from reaching the app through a domain name that points at 127.0.0.1 (DNS rebinding).
+pub fn is_local_host(host: str, port: u16) -> bool {
+    host == "127.0.0.1:$port" || host == "localhost:$port"
+}
+
+/// Runs the app for one rerun. Only JSON is accepted: a browser will not send JSON to
+/// another site's server without asking first, so other pages cannot trigger reruns.
+priv fn answer_rerun(req: http.Request) -> http.Response needs { Rerun } {
+    let content_type = req.header("Content-Type") ?? ""
+    if !content_type.starts_with("application/json") {
+        return json_response(415, error_json("A rerun must be sent as JSON."))
+    }
+    let body = std.text.from_utf8_slice(req.body_bytes()) ?? ""
+    let input = std.json.decode<scarlit.Input>(body) catch {
+        std.json.Bad { .. } => return json_response(400, error_json("The rerun request is not valid JSON."))
+    }
+    json_response(200, Rerun.rerun(input))
+}
+
+priv fn json_response(status: u16, json: str) -> http.Response {
+    http.Response.text(status, json.clone()).with_content_type("application/json")
+}

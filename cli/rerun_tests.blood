@@ -1,0 +1,29 @@
+namespace scarlit.cli
+
+priv fn finished(code: u8, stdout: str, stderr: str) -> std.sys.Output {
+    std.sys.Output { status: .Code { code }, stdout: stdout.clone(), stderr: stderr.clone(), timed_out: false, elapsed_ms: 1 }
+}
+
+test "a crash shows the app's own error output" {
+    let msg = crash_message(finished(101, "", "trap: index 5 out of range for length 3\n"))
+    assert msg == "The app stopped with exit code 101:\n\ntrap: index 5 out of range for length 3"
+}
+
+test "a failure with no error output says so" {
+    assert crash_message(finished(1, "", "")) == "The app stopped with exit code 1 and printed nothing."
+}
+
+test "a timeout is explained" {
+    assert start_message(.TimedOut, "app.exe").contains("longer than 10 seconds")
+}
+
+test "error answers are JSON with the message escaped" {
+    assert error_json("bad \"thing\"\nhere") == r#"{"error":"bad \"thing\"\nhere"}"#
+}
+
+test "an app that cannot be started gives a readable error, not a crash" {
+    provide { std.sys.Host, Rerun.Child("no-such-folder/no-such-app.exe") } {
+        let answer = Rerun.rerun(scarlit.Input.empty())
+        assert answer.contains("Could not start the app")
+    }
+}

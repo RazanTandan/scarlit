@@ -1,0 +1,59 @@
+namespace scarlit.cli
+
+/// The port Scarlit serves on, on 127.0.0.1 only.
+const PORT: u16 = 8501
+
+/// `scarlit run <app folder>`: builds the app, then serves it until Ctrl+C.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() != 2 || (args.get_cloned(0) ?? "") != "run" {
+            std.sys.Stdio.eprintln("Usage: scarlit run <app folder>")
+            return 2
+        }
+        let dir = args.get_cloned(1) ?? "."
+        let .Some(exe) = build_app(dir) else { return 1 }
+        std.sys.Stdio.eprintln("Scarlit is serving $dir at http://127.0.0.1:${PORT}/  (Ctrl+C stops it)")
+        provide { Rerun.Child(exe), Server(PORT) } {
+            http.serve(PORT) catch {
+                std.sys.IoError { .. } => {
+                    std.sys.Stdio.eprintln("Could not serve on port ${PORT}. Is another program using it?")
+                    return 1
+                }
+                _ => {
+                    std.sys.Stdio.eprintln("Scarlit's own routes conflict. This is a bug in Scarlit.")
+                    return 1
+                }
+            }
+        }
+        0
+    }
+}
+
+/// Builds the app in `dir` with `blood build` and returns the path of the program,
+/// or `.None` after printing why it could not.
+pub fn build_app(dir: str) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let out_dir = std.path.join(dir, ".scarlit")
+    std.sys.Fs.make_dir_all(out_dir) catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Could not create the folder $out_dir.")
+            return .None
+        }
+    }
+    let name = if std.os.target() is .Windows { "app.exe" } else { "app" }
+    let cmd = std.sys.command("blood")
+    cmd.args = ["build", "--dev", "-o", std.path.join(".scarlit", name)]
+    cmd.cwd = dir.clone()
+    std.sys.Stdio.eprintln("Building $dir ...")
+    let _ = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { output } => {
+            std.sys.Stdio.eprintln("The app did not build:\n${output.stdout}${output.stderr}")
+            return .None
+        }
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Could not run `blood`. Is Blood installed and on PATH?")
+            return .None
+        }
+    }
+    .Some(std.path.join(out_dir, name))
+}

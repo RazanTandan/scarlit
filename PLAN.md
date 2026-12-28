@@ -1,0 +1,194 @@
+# Scarlit plan
+
+Phase 0 findings and the proposed design. Measured on 2026-12-28 on Windows 11 with Blood 0.0.25.
+Phase 0 experiments lived in a scratch folder and are not part of the project.
+
+## Phase 0 answers
+
+### 1. Is Blood installed and does it work here?
+
+Yes. **Blood 0.0.25** is installed in `%LOCALAPPDATA%\Programs\Blood`, from the official installer with its checksum verified.
+Windows support is officially *experimental*.
+
+Building native programs on Windows also needs:
+
+| Tool | Where it is |
+|---|---|
+| LLVM 23.1.7 (clang, lld-link) | `C:\Program Files\LLVM` (winget) |
+| MSVC libraries 14.44 | already in Visual Studio Build Tools 2022 |
+| Windows SDK 10.0.26100 | **unpacked** to `D:\WinSDK` (not a registered install, because C: was nearly full) |
+
+Blood finds the SDK on D: through environment variables. Run `. D:\WinSDK\blood-env.ps1` in each new
+terminal before using Blood. This setup is not in Blood's docs, so a future Blood version could break it.
+
+`blood check`, `blood test` and `blood build` all work.
+
+### 2. Has anyone built this already?
+
+Not yet, as far as I can find. I searched GitHub and three awesome-blood lists
+(hashgraph-online, neiii, ExtraBinoss). The nearest projects:
+
+| Project | What it is | How Scarlit differs |
+|---|---|---|
+| [dreyri](https://github.com/aoprisan/dreyri) (started 2026-12-23) | Live server-side web apps in the Elm style (model, update, view) over SSE | Scarlit is a script that reruns from top to bottom, needs no model or messages, and runs on Windows. In dreyri, a crash in app code stops the app for everyone. |
+| [blood-datastar](https://github.com/logres-io/blood-datastar) | Datastar helpers for Blood's `http` | A building block, not an app builder |
+| [blood-web](https://github.com/anomalyco/blood-web) | Anomaly's web framework | Has no HTTP server, dev server or hot reload yet (its README) |
+| Vorma | Full-stack framework | Not released |
+
+The name: there are unrelated GitHub repos called `scarlit` (Karthik7259/scarlit-*), and `RazanTandan/scarlit`, created today,
+which appears to be yours. Check again before release.
+
+### 3. How long do edit, rebuild and refresh take? (the biggest risk)
+
+| Step | Time |
+|---|---|
+| One-line edit, `blood build --dev` (app plus `http` and `csv`) | **1.6–1.9 s** |
+| Start the new server until it answers | 0.05 s |
+| **Save to updated page, measured end to end** | **about 1.9 s** |
+| `blood check` on the same project | 2.1 s |
+| Cold build, first time | 5.1 s |
+| Start one small Blood program (spawn, run, exit) | 7 ms |
+
+That's just under the 2-second target, with no headroom. Blood's resident compiler daemon would be faster,
+but it **runs only on Linux and macOS** (`blood daemon` refuses on Windows). On Windows the build can't
+write over a running `.exe`, so each rebuild needs a new file name.
+
+### 4. `blood-web` or `http`?
+
+**`http`** (Blood's own package). It has HTTP/1.1, routing, SSE and WebSockets, and it listens on `127.0.0.1`
+by default (I checked). `blood-web` says it may change entirely or be removed, and has no server.
+
+No WebSockets: the page sends input changes with an ordinary POST and receives "reload" signals over SSE.
+That's simpler, and it avoids WebSocket handshakes, which use Blood's unaudited `std.crypto`.
+
+### 5. Packages to reuse
+
+| Need | Package | Note |
+|---|---|---|
+| Web server | `http` (Blood's own) | Needs network, file and clock capabilities, granted in the manifest |
+| CSV | `csv` (Blood's own) | Fast and low-level; Scarlit wraps it in `read_csv(path) -> Table` |
+| Escaping for server-made HTML | `html` (Blood's own) | For the error page only |
+| Watching files (Phase 3) | `watch` (Blood's own) | Needs FFI permission |
+| JSON | `std.json` | Built in |
+| Line chart | **none**: the built-in page script draws it as SVG | [hemocharts](https://github.com/fcaravaca/hemocharts) works on 0.0.25, but it is a young third-party package. Keep it as an option for more chart types later. |
+
+All four packages come from the Blood repository at the `v0.0.25` tag and are pinned in `package.lock`.
+
+### 6. What the API looks like
+
+This version passes `blood check` and `blood test` (with stub bodies):
+
+```blood
+namespace sales
+
+layer Page: scarlit.App needs { std.sys.Fs } {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("My Sales")
+        let month = ui.dropdown("Pick a month", ["Jan", "Feb", "Mar"])
+
+        let all = scarlit.read_csv("sales.csv") catch {
+            scarlit.LoadError { message } => {
+                ui.error(message)
+                return
+            }
+        }
+        let rows = only_month(all, month)
+        ui.table(rows.clone())
+        ui.line_chart(column(rows, 1), numbers(rows, 2))
+    }
+}
+```
+
+The app is a **`layer` for the `scarlit.App` service**, not a function passed to Scarlit. Blood can't store a
+function that has `needs` or `fails`, and a real app needs both, for example to read a file. `http` itself uses this pattern.
+Each input returns its current value (`month` is a plain `str`), so the app reads from top to bottom like the IDEA.md pseudocode.
+
+What Phase 0 taught about the API:
+
+- **Helpers fail with one Scarlit error type** (`scarlit.LoadError`). Blood won't let a catch-all print an error
+  that could be one of several types, so a single type keeps app code short.
+- **Inputs don't fail.** Two inputs with the same ID add a clear error to the page instead, so app code needs no `?` on every input.
+- I also proved the full path in a throwaway server: a request reaches Scarlit, which runs the user's `draw`
+  with file access and answers. It listened on 127.0.0.1 only.
+
+## Recommended design
+
+### The problem it solves
+
+A runtime trap (a crash such as an index out of range) in a request handler **ends the whole `http` server process**.
+That breaks "an error shows on the page and does not crash the server" if app code runs inside the server.
+
+### The design: a server that runs the app once per rerun
+
+```
+browser  <-- HTTP + SSE -->  scarlit run (server, file watcher)  -- runs per rerun -->  app.exe (the user's app)
+```
+
+1. `scarlit run examples/sales` builds the app with `blood build` and starts a server on `127.0.0.1:8501`.
+2. The browser loads one page with a small built-in script, about 300 lines, hand-written, with no dependencies.
+3. **Each tab keeps its own input values.** On every change it POSTs all its values, plus the button clicked if any.
+   The server holds no per-tab state, so tabs can't affect each other.
+4. The server runs `app.exe` with those values (7 ms to start). The app's `main` calls `scarlit.render()`,
+   which runs the layer's `draw` once and prints the page description as JSON.
+5. The server sends that JSON back. The script redraws the page without reloading, using `textContent`,
+   never `innerHTML`, so all user text is escaped by design.
+6. If `app.exe` crashes, times out or fails to build, the server shows its error on the page, readably, and keeps running.
+7. Phase 3: the server watches the app's folder, rebuilds to a new `.exe` name on save, and tells open tabs to rerun over SSE.
+
+Start by sending the whole page each time, as IDEA.md says. Each input's ID is built from its type and label.
+A button's value is true only for the rerun its click caused.
+
+**Trade-off:** each interaction starts a process (~10 ms) and redoes the app's work, such as reading the CSV. Streamlit also reruns
+everything. Caching can come later if the demo shows it's needed.
+
+**Alternative:** run the app inside the server (as prototyped). It's simpler, but a crash kills the server, and a supervisor
+would be needed to restart it.
+
+### Proposed file layout
+
+```
+scarlit/
+  workspace.blood         members, grants, toolchain pinned to "0.0.25"
+  package.lock
+  scarlit/                the library app authors depend on
+    package.blood
+    ui.blood              Ui: the inputs and outputs
+    page.blood            Element and the JSON page description
+    ids.blood             input IDs and duplicate detection
+    table.blood           Table and read_csv
+    render.blood          scarlit.render(): runs draw once, prints JSON
+    *_tests.blood
+  cli/                    the `scarlit` command
+    package.blood
+    main.blood            `scarlit run DIR`
+    server.blood          page shell, POST /rerun, GET /events (SSE)
+    runner.blood          builds the app, runs one rerun as a child process
+    watch.blood           Phase 3: rebuild on save
+    assets.blood          the built-in HTML, CSS and JS
+    *_tests.blood
+  examples/
+    sales/                the demo: CSV, dropdown, table, line chart
+    gallery/              Phase 2: every input and output on one page
+  README.md  LICENSE  CLAUDE.md  IDEA.md  PLAN.md
+```
+
+### Dependencies
+
+Only Blood's own `http`, `csv`, `html` and `watch` (Phase 3), plus `std`. No third-party Blood packages, no JavaScript packages.
+
+## Known risks found in Phase 0
+
+| Risk | What to do |
+|---|---|
+| Rebuild is ~1.9 s, at the limit, and will grow with bigger apps | Measure again in Phase 3. Linux/macOS could use the compiler daemon. |
+| Windows SDK on D: is an unusual setup | Document it. Keep CI on Linux, Blood's best-supported platform. |
+| Windows locks a running `.exe` | Build each version to a new file name, delete old ones |
+| `scarlit run app.blood` for a single file needs a `package.blood` around it | Phase 3: check whether Scarlit can generate one; otherwise `scarlit run DIR` |
+| dreyri may grow into the same space | Check again before release |
+| Blood changes daily | Pin `toolchain: "0.0.25"`, upgrade deliberately |
+
+## Decisions (approved 2026-12-28)
+
+1. **Design:** the app runs as a child process once per rerun.
+2. **Chart:** drawn by the built-in page script as SVG, with no dependency.
+3. **Phase 1 scope:** includes the `scarlit` server and the runner, not just the library.

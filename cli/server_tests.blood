@@ -1,0 +1,80 @@
+namespace scarlit.cli
+
+/// For tests: answers each rerun with the input it was given, so a test can see what reached the app.
+priv layer Rerun.Echo: Rerun {
+    fn rerun(input: scarlit.Input) -> str {
+        std.json.encode(input)
+    }
+}
+
+const LOCAL: str = "Host: 127.0.0.1:8501"
+const JSON_POST: str = "Host: 127.0.0.1:8501\r\nContent-Type: application/json"
+
+priv fn body_text(r: http.Response) -> str {
+    std.text.from_utf8_slice(r.body.as_bytes()) ?? ""
+}
+
+test "the page is served at /" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Get, "/", LOCAL)
+        assert r.status == 200
+        assert r.content_type.starts_with("text/html")
+        assert body_text(r).contains("fetch(\"/rerun\"")
+    }
+}
+
+test "a rerun passes the tab's values to the app and returns its answer" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"4"}}"#)
+        assert r.status == 200
+        assert r.content_type == "application/json"
+        assert body_text(r) == r#"{"values":{"slider:N":"4"}}"#
+    }
+}
+
+test "two tabs' reruns do not affect each other" {
+    provide { Rerun.Echo, Server(8501) } {
+        let a = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"1"}}"#)
+        let b = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"9"}}"#)
+        let a_again = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"1"}}"#)
+        assert body_text(a).contains("\"1\"")
+        assert body_text(b).contains("\"9\"")
+        assert body_text(a_again) == body_text(a)
+    }
+}
+
+test "a rerun that is not valid JSON is refused" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Post, "/rerun", JSON_POST, "{not json")
+        assert r.status == 400
+        assert body_text(r).contains("not valid JSON")
+    }
+}
+
+test "a rerun that is not sent as JSON is refused" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Post, "/rerun", "Host: 127.0.0.1:8501\r\nContent-Type: text/plain", r#"{"values":{}}"#)
+        assert r.status == 415
+    }
+}
+
+test "a request addressed to another host name is refused" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Get, "/", "Host: evil.example:8501")
+        assert r.status == 403
+    }
+}
+
+test "only this computer's names count as local" {
+    assert is_local_host("127.0.0.1:8501", 8501)
+    assert is_local_host("localhost:8501", 8501)
+    assert !is_local_host("localhost:9999", 8501)
+    assert !is_local_host("127.0.0.1.evil.example:8501", 8501)
+    assert !is_local_host("", 8501)
+}
+
+test "an unknown path is not found" {
+    provide { Rerun.Echo, Server(8501) } {
+        assert http.call(.Get, "/nope", LOCAL).status == 404
+    }
+}

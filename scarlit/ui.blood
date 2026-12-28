@@ -1,0 +1,60 @@
+namespace scarlit
+
+/// What an app draws on. It holds the tab's input values and collects the page, top to bottom.
+pub struct Ui {
+    priv input: Input
+    priv page: Page
+    priv used_ids: Set<str>
+}
+
+pub fn Ui.new(input: Input) -> Ui {
+    Ui { input: input.clone(), page: Page { elements: [] }, used_ids: [] }
+}
+
+/// The page drawn so far.
+pub fn Ui.page(ui: Ui) -> Page {
+    ui.page.clone()
+}
+
+/// Shows a paragraph of text.
+pub fn Ui.text(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Text, text: text.clone() })
+}
+
+/// Shows an error message.
+pub fn Ui.error(mut ui: Ui, message: str) {
+    ui.page.elements.push(Element { kind: .Error, text: message.clone() })
+}
+
+/// Shows a slider from `min` to `max` and returns where this tab has it: `min` on the first run.
+pub fn Ui.slider(mut ui: Ui, label: str, min: i64, max: i64) -> i64 {
+    if min > max {
+        ui.error("The slider \"$label\" has a min ($min) above its max ($max).")
+        return min
+    }
+    let id = "slider:$label"
+    if !ui.claim_id(id, label) {
+        return min
+    }
+    let value = ui.number_value(id, min, min, max)
+    ui.page.elements.push(Element { kind: .Slider, id, label: label.clone(), min, max, value })
+    value
+}
+
+/// Records that an input uses `id`. If another input already does, shows an error and returns false.
+priv fn Ui.claim_id(mut ui: Ui, id: str, label: str) -> bool {
+    if ui.used_ids.contains(id) {
+        ui.error("Two inputs are both labelled \"$label\". Give each one a different label.")
+        return false
+    }
+    ui.used_ids.insert(id.clone())
+    true
+}
+
+/// The tab's value for `id` as a whole number between `min` and `max`, or `fallback`
+/// when the tab has none yet or sent something that is not a number.
+priv fn Ui.number_value(ui: Ui, id: str, fallback: i64, min: i64, max: i64) -> i64 {
+    let .Some(text) = ui.input.values.lookup(id) else { return fallback }
+    let n = std.num.parse_i64(text) ?? fallback
+    std.num.clamp(n, min, max)
+}

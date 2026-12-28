@@ -1,0 +1,120 @@
+namespace scarlit.cli
+
+/// The one page Scarlit serves. Its script keeps this tab's input values, sends them on every
+/// change, and draws the answer. It only ever sets text with `textContent`, never `innerHTML`,
+/// so text from the app cannot become markup.
+pub fn page_html() -> str {
+    r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scarlit</title>
+<style>
+  body { font-family: system-ui, sans-serif; color: #1f2328; max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
+  .sc-el { margin: 0 0 1.25rem; }
+  .sc-el label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+  .sc-el input[type=range] { width: 100%; }
+  .sc-value { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sc-error { background: #ffebe9; border: 1px solid #ffcecb; color: #82071e; border-radius: 6px;
+              padding: 0.75rem 1rem; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main id="app"><p>Loading...</p></main>
+<script>
+(function () {
+  "use strict";
+  var app = document.getElementById("app");
+  var values = {};      // this tab's input values, by input ID: the only state a tab has
+  var busy = false;     // a rerun is on its way
+  var again = false;    // an input changed while it was
+
+  // Asks the server to rerun the app with this tab's values, one request at a time.
+  function rerun() {
+    if (busy) { again = true; return; }
+    busy = true;
+    fetch("/rerun", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values: values })
+    })
+      .then(function (response) { return response.json(); })
+      .then(draw)
+      .catch(function (e) { draw({ error: "Lost contact with the Scarlit server (" + e.message + ")." }); })
+      .then(function () {
+        busy = false;
+        if (again) { again = false; rerun(); }
+      });
+  }
+
+  // Draws an answer: the page's elements, or the error that stopped the app.
+  function draw(answer) {
+    var elements = answer.error ? [{ kind: "Error", text: answer.error }] : answer.elements;
+    for (var i = 0; i < elements.length; i++) {
+      var el = elements[i];
+      var key = el.kind + ":" + (el.id || "");
+      var node = app.children[i];
+      if (!node || node.getAttribute("data-key") !== key) {
+        var fresh = make(el);
+        fresh.setAttribute("data-key", key);
+        if (node) { app.replaceChild(fresh, node); } else { app.appendChild(fresh); }
+        node = fresh;
+      }
+      update(node, el);
+    }
+    while (app.children.length > elements.length) { app.removeChild(app.lastChild); }
+  }
+
+  // Builds the node for a new element.
+  function make(el) {
+    var node = document.createElement("div");
+    node.className = "sc-el";
+    if (el.kind === "Slider") {
+      var label = document.createElement("label");
+      var name = document.createElement("span");
+      var shown = document.createElement("span");
+      var input = document.createElement("input");
+      shown.className = "sc-value";
+      input.type = "range";
+      input.id = "sc-" + el.id;
+      label.htmlFor = input.id;
+      label.appendChild(name);
+      label.appendChild(shown);
+      node.appendChild(label);
+      node.appendChild(input);
+      input.addEventListener("input", function () {
+        shown.textContent = " " + input.value;
+        values[el.id] = input.value;
+        rerun();
+      });
+    } else if (el.kind === "Error") {
+      node.className = "sc-el sc-error";
+      node.setAttribute("role", "alert");
+    }
+    return node;
+  }
+
+  // Brings an existing node up to date, without disturbing a slider that is being dragged.
+  function update(node, el) {
+    if (el.kind === "Text" || el.kind === "Error") {
+      node.textContent = el.text;
+    } else if (el.kind === "Slider") {
+      var input = node.querySelector("input");
+      node.querySelector("label span").textContent = el.label;
+      input.min = el.min;
+      input.max = el.max;
+      if (document.activeElement !== input) { input.value = el.value; }
+      node.querySelector(".sc-value").textContent = " " + input.value;
+    } else {
+      node.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
+    }
+  }
+
+  rerun();
+})();
+</script>
+</body>
+</html>
+"#
+}

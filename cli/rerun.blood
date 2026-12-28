@@ -1,0 +1,59 @@
+namespace scarlit.cli
+
+/// How long one rerun may take before the app is stopped.
+const RERUN_TIMEOUT_NS: u64 = 10_000_000_000
+
+/// Runs the app once for one rerun. The answer is JSON text for the browser:
+/// the page, or `{"error": "..."}` when the app could not draw it.
+pub service Rerun {
+    fn rerun(input: scarlit.Input) -> str
+}
+
+/// The real one: runs the built app as a child process, so a crash in app code
+/// ends only this rerun, never the server.
+pub layer Rerun.Child(move exe: str): Rerun needs { std.sys.Process } {
+    fn rerun(input: scarlit.Input) -> str {
+        let cmd = std.sys.command(exe)
+        cmd.args = [std.json.encode(input)]
+        cmd.timeout_ns = RERUN_TIMEOUT_NS
+        let out = std.sys.Process.run(cmd) catch {
+            std.sys.Nonzero { output } => return error_json(crash_message(output))
+            std.sys.IoError { kind, .. } => return error_json(start_message(kind, exe))
+        }
+        out.stdout
+    }
+}
+
+/// The browser's answer when the app could not draw the page.
+@derive(std.Json, Eq, Show)
+pub struct ErrorAnswer {
+    pub error: str
+}
+
+pub fn error_json(message: str) -> str {
+    std.json.encode(ErrorAnswer { error: message.clone() })
+}
+
+/// What to show when the app ran but failed: its own error output, which holds a crash's message.
+pub fn crash_message(output: std.sys.Output) -> str {
+    let said = if output.stderr.trim().is_empty() { output.stdout.trim() } else { output.stderr.trim() }
+    let how = match output.status {
+        .Code { code } => "exit code $code"
+        .Signal { number } => "signal $number"
+        .Unknown => "an unknown status"
+    }
+    if said.is_empty() {
+        "The app stopped with $how and printed nothing."
+    } else {
+        "The app stopped with $how:\n\n$said"
+    }
+}
+
+/// What to show when the app could not be run at all.
+pub fn start_message(kind: std.sys.IoKind, exe: str) -> str {
+    if kind is .TimedOut {
+        "The app took longer than 10 seconds and was stopped."
+    } else {
+        "Could not start the app ($exe)."
+    }
+}

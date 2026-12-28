@@ -1,0 +1,6 @@
+// The library app authors depend on. It only reads its command line and writes to stdout.
+Package {
+    name: "scarlit"
+    version: "0.1.0"
+    caps: [.Env, .Stdio]
+}

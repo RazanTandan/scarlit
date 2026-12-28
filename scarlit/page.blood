@@ -1,0 +1,50 @@
+namespace scarlit
+
+// The two messages of one rerun: `Input` goes from the browser to the app,
+// and `Page` comes back. Both travel as JSON.
+
+/// What the browser sends for one rerun: the current value of every input in its tab, by input ID.
+@derive(std.Json, Eq, Show)
+pub struct Input {
+    pub values: Map<str, str>
+}
+
+/// An `Input` with no values: what a tab sends the first time it loads.
+pub fn Input.empty() -> Input {
+    Input { values: [] }
+}
+
+/// The same input with `id` set to `value`. Handy in tests.
+pub fn Input.with(move input: Input, id: str, value: str) -> Input {
+    input.values.insert(id.clone(), value.clone())
+    input
+}
+
+/// Which kind of thing an `Element` draws.
+@derive(std.Json, Copy, Eq, Show)
+pub enum Kind {
+    Text
+    Slider
+    Error
+}
+
+/// One thing drawn on the page. Fields a kind does not use keep their defaults.
+@derive(std.Json, Eq, Show)
+pub struct Element {
+    pub kind: Kind
+    @std.Json(omit_empty)
+    pub id: str = ""
+    @std.Json(omit_empty)
+    pub label: str = ""
+    @std.Json(omit_empty)
+    pub text: str = ""
+    pub min: i64 = 0
+    pub max: i64 = 0
+    pub value: i64 = 0
+}
+
+/// What the app sends back: every element of the page, from top to bottom.
+@derive(std.Json, Eq, Show)
+pub struct Page {
+    pub elements: Vec<Element>
+}

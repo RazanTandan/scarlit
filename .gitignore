@@ -1,0 +1,4 @@
+# Built Scarlit server and its run logs
+build/
+# Each app's build output, made by `scarlit run`
+.scarlit/
