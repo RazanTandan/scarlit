@@ -9,21 +9,23 @@ pub service Rerun {
     fn rerun(input: scarlit.Input) -> str
 }
 
-/// The real one: runs the latest build as a child process, so a crash in app code
+/// The real one: runs the latest build as a child process in the app's folder `dir`, so a crash in app code
 /// ends only this rerun, never the server. If the latest build failed, answers with its error.
-pub layer Rerun.Child: Rerun needs { Builds, std.sys.Process } {
+pub layer Rerun.Child(move dir: str): Rerun needs { Builds, std.sys.Process } {
     fn rerun(input: scarlit.Input) -> str {
         match Builds.latest() {
-            .Ready { exe } => run_app(exe, input)
+            .Ready { exe } => run_app(exe, dir, input)
             .Failed { message } => error_json(message)
         }
     }
 }
 
-/// Runs the program `exe` with this tab's input and returns what it printed: the page as JSON.
-pub fn run_app(exe: str, input: scarlit.Input) -> str needs { std.sys.Process } {
+/// Runs the program `exe` in the folder `dir` with this tab's input, and returns what it printed:
+/// the page as JSON. Running it in the app's folder lets the app read its files by relative path.
+pub fn run_app(exe: str, dir: str, input: scarlit.Input) -> str needs { std.sys.Process } {
     let cmd = std.sys.command(exe)
     cmd.args = [std.json.encode(input)]
+    cmd.cwd = dir.clone()
     cmd.timeout_ns = RERUN_TIMEOUT_NS
     let out = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => return error_json(crash_message(output))

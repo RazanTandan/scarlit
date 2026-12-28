@@ -29,7 +29,7 @@ test "error answers are JSON with the message escaped" {
 
 test "an app that cannot be started gives a readable error, not a crash" {
     provide { std.sys.Host } {
-        let answer = run_app("no-such-folder/no-such-app.exe", scarlit.Input.empty())
+        let answer = run_app("no-such-folder/no-such-app.exe", ".", scarlit.Input.empty())
         assert answer.contains("Could not start the app")
     }
 }
@@ -41,7 +41,7 @@ priv layer Builds.Broken: Builds {
 }
 
 test "while the build is broken, a rerun shows the build error" {
-    provide { std.sys.Host, Builds.Broken, Rerun.Child } {
+    provide { std.sys.Host, Builds.Broken, Rerun.Child(".") } {
         assert Rerun.rerun(scarlit.Input.empty()) == error_json("The app did not build: x.blood:3:1")
     }
 }

@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: blood check and blood test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # The official installer, from the same release tag as the compiler it installs.
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
+          sh install.sh --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show versions
+        run: |
+          blood --version
+          clang --version | head -1
+
+      - name: blood check
+        run: blood check
+
+      - name: blood test
+        run: blood test

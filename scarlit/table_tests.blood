@@ -1,0 +1,84 @@
+namespace scarlit
+
+priv fn sales() -> Table {
+    Table {
+        columns: ["Region", "Month", "Revenue"]
+        rows: [["North", "Jan", "10"], ["South", "Jan", "7.5"], ["North", "Feb", "12"]]
+    }
+}
+
+priv fn message_of(e: LoadError) -> str {
+    e.message.clone()
+}
+
+// parse_csv and read_csv
+
+test "CSV text becomes a table under its first line's columns" {
+    let t = parse_csv("sales.csv", std.bytes.of_str("Region,Revenue\nNorth,10\n\"South, east\",\"7\"\n").view_of())?
+    assert t == Table { columns: ["Region", "Revenue"], rows: [["North", "10"], ["South, east", "7"]] }
+}
+
+test "CSV with Windows line ends, a BOM, blank lines and no final newline is read" {
+    let t = parse_csv("sales.csv", std.bytes.of_str("\u{feff}Region,Revenue\r\n\r\nNorth,10\r\nSouth,7").view_of())?
+    assert t == Table { columns: ["Region", "Revenue"], rows: [["North", "10"], ["South", "7"]] }
+}
+
+test "an empty CSV file is explained" {
+    let msg = try { let _ = parse_csv("sales.csv", std.bytes.of_str("").view_of())?; "" } catch { e => message_of(e) }
+    assert msg == "sales.csv is empty. Its first line should name the columns."
+}
+
+test "a CSV row with the wrong number of cells is explained" {
+    let msg = try { let _ = parse_csv("sales.csv", std.bytes.of_str("a,b\n1,2\n3\n").view_of())?; "" } catch { e => message_of(e) }
+    assert msg == "Row 2 of sales.csv has 1 cells, but its first line names 2 columns."
+}
+
+test "an unclosed quote in a CSV file is explained" {
+    let msg = try { let _ = parse_csv("sales.csv", std.bytes.of_str("a,b\n\"1,2\n").view_of())?; "" } catch { e => message_of(e) }
+    assert msg.contains("of sales.csv opens a quote that is never closed.")
+}
+
+test "read_csv reads a file from disk" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("sales.csv", std.bytes.of_str("Region,Revenue\nNorth,10\n"))?
+        assert read_csv("sales.csv")?.rows == [["North", "10"]]
+    }
+}
+
+test "read_csv explains a missing file" {
+    provide { std.sys.MemFs } {
+        let msg = try { let _ = read_csv("sales.csv")?; "" } catch { e => message_of(e) }
+        assert msg == "There is no file sales.csv in the app's folder."
+    }
+}
+
+// Table helpers
+
+test "a column's cells come top to bottom" {
+    assert sales().column("Month")? == ["Jan", "Jan", "Feb"]
+}
+
+test "a column's numbers are read from its cells" {
+    assert sales().numbers("Revenue")? == [10.0, 7.5, 12.0]
+}
+
+test "a cell that is not a number is explained" {
+    let t = Table { columns: ["Revenue"], rows: [["10"], ["lots"]] }
+    let msg = try { let _ = t.numbers("Revenue")?; "" } catch { e => message_of(e) }
+    assert msg == "Row 2 of column \"Revenue\" is \"lots\", which is not a number."
+}
+
+test "rows_where keeps only the matching rows" {
+    let north = sales().rows_where("Region", "North")?
+    assert north.columns == ["Region", "Month", "Revenue"]
+    assert north.rows == [["North", "Jan", "10"], ["North", "Feb", "12"]]
+}
+
+test "distinct lists each value once, in order" {
+    assert sales().distinct("Region")? == ["North", "South"]
+}
+
+test "a missing column is explained, listing the real ones" {
+    let msg = try { let _ = sales().column("Profit")?; "" } catch { e => message_of(e) }
+    assert msg == "There is no column \"Profit\". The columns are: Region, Month, Revenue."
+}

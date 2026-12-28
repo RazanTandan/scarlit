@@ -1,6 +1,8 @@
-// The library app authors depend on. It only reads its command line and writes to stdout.
+// The library app authors depend on. It reads its command line, writes to stdout, and reads
+// files when an app calls read_csv.
 Package {
     name: "scarlit"
     version: "0.1.0"
-    caps: [.Env, .Stdio]
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "csv", source: .Blood }]
 }

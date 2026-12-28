@@ -6,3 +6,112 @@ pub struct Table {
     pub columns: Vec<str>
     pub rows: Vec<Vec<str>>
 }
+
+/// Why data could not be loaded or used, in words meant for the page: show it with `ui.error`.
+@derive(Eq, Show)
+pub struct LoadError {
+    pub message: str
+}
+
+/// Reads a CSV file whose first line names the columns. A relative `path` is read from the
+/// app's folder.
+pub fn read_csv(path: str) -> Table needs { std.sys.Fs } fails { LoadError } {
+    let bytes = std.sys.Fs.read(path) catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is .NotFound { fail LoadError { message: "There is no file $path in the app's folder." } }
+            fail LoadError { message: "Could not read $path." }
+        }
+    }
+    parse_csv(path, bytes.view_of())?
+}
+
+/// Reads CSV text; `name` names it in error messages.
+pub fn parse_csv(name: str, data: [u8]) -> Table fails { LoadError } {
+    let opts = csv.Options.rfc4180()
+    let cursor = csv.Cursor.new(csv.bom_len(data), 1)
+    let record = csv.OwnedRecord.new()
+    let .Some(columns) = next_cells(name, mut cursor, data, opts, mut record)? else {
+        fail LoadError { message: "$name is empty. Its first line should name the columns." }
+    }
+    let rows: Vec<Vec<str>> = []
+    while next_cells(name, mut cursor, data, opts, mut record)? is .Some(cells) {
+        if cells.is_empty() { continue }
+        if cells.len() != columns.len() {
+            fail LoadError { message: "Row ${rows.len() + 1} of $name has ${cells.len()} cells, but its first line names ${columns.len()} columns." }
+        }
+        rows.push(cells)
+    }
+    Table { columns, rows }
+}
+
+/// The cells of the next record as text, or none at the end. A blank line has no cells.
+priv fn next_cells(name: str, mut cursor: csv.Cursor, data: [u8], opts: csv.Options, mut record: csv.OwnedRecord) -> Option<Vec<str>> fails { LoadError } {
+    let found = cursor.next_record(data, opts, mut record) catch {
+        csv.Error.UnclosedQuote { line, .. } => fail LoadError { message: "Line $line of $name opens a quote that is never closed." }
+        csv.Error.FieldTooLarge { line, .. } => fail LoadError { message: "Line $line of $name has a cell larger than 16 MiB." }
+        csv.Error.TooManyFields { line, .. } => fail LoadError { message: "Line $line of $name has too many cells." }
+        csv.Error.BareQuote { line, .. } | csv.Error.TrailingAfterQuote { line, .. } => fail LoadError { message: "Line $line of $name has a stray quote." }
+    }
+    if found is .None { return .None }
+    let cells: Vec<str> = []
+    for i in 0..record.len() {
+        let text = std.text.from_utf8_slice(record.field(i)) catch {
+            std.Malformed { .. } => fail LoadError { message: "$name is not UTF-8 text." }
+        }
+        cells.push(text)
+    }
+    .Some(cells)
+}
+
+/// The cells of the column named `name`, top to bottom.
+pub fn Table.column(t: Table, name: str) -> Vec<str> fails { LoadError } {
+    let at = t.column_index(name)?
+    let cells: Vec<str> = []
+    for row in t.rows {
+        cells.push(row[at].clone())
+    }
+    cells
+}
+
+/// The cells of the column named `name` as numbers, for `ui.line_chart`. Fails on a cell
+/// that is not a number, naming its row.
+pub fn Table.numbers(t: Table, name: str) -> Vec<f64> fails { LoadError } {
+    let cells = t.column(name)?
+    let numbers: Vec<f64> = []
+    for i in 0..cells.len() {
+        let n = std.num.parse_f64(cells[i].trim()) catch {
+            std.Malformed { .. } => fail LoadError { message: "Row ${i + 1} of column \"$name\" is \"${cells[i]}\", which is not a number." }
+        }
+        if !is_finite(n) {
+            fail LoadError { message: "Row ${i + 1} of column \"$name\" is not a finite number." }
+        }
+        numbers.push(n)
+    }
+    numbers
+}
+
+/// The rows whose cell in the column `name` is `value`, under the same columns.
+pub fn Table.rows_where(t: Table, name: str, value: str) -> Table fails { LoadError } {
+    let at = t.column_index(name)?
+    let rows: Vec<Vec<str>> = []
+    for row in t.rows {
+        if row[at] == value { rows.push(row.clone()) }
+    }
+    Table { columns: t.columns.clone(), rows }
+}
+
+/// Each different cell of the column `name`, in the order they first appear: choices for a dropdown.
+pub fn Table.distinct(t: Table, name: str) -> Vec<str> fails { LoadError } {
+    let seen: Vec<str> = []
+    for cell in t.column(name)? {
+        if !seen.contains(cell) { seen.push(cell.clone()) }
+    }
+    seen
+}
+
+priv fn Table.column_index(t: Table, name: str) -> u64 fails { LoadError } {
+    for i in 0..t.columns.len() {
+        if t.columns[i] == name { return i }
+    }
+    fail LoadError { message: "There is no column \"$name\". The columns are: ${std.text.join(t.columns, ", ")}." }
+}

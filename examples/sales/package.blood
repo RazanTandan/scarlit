@@ -1,0 +1,8 @@
+Package {
+    name: "sales"
+    version: "0.1.0"
+    entry: "sales.main"
+    deps: [
+        Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }
+    ]
+}

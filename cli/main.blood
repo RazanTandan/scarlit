@@ -34,7 +34,7 @@ pub fn main() -> u8 {
         }
         defer { std.sys.Net.close(move listener) ?? () }
         let url = "http://127.0.0.1:${PORT}/"
-        provide { Builds.Watching(dir.clone()), Rerun.Child, Server(PORT) } {
+        provide { Builds.Watching(dir.clone()), Rerun.Child(dir.clone()), Server(PORT) } {
             let _ = Builds.refresh()
             std.sys.Stdio.eprintln("Scarlit is serving $dir at $url  (Ctrl+C stops it)")
             if command.open_browser { open_browser(url) }

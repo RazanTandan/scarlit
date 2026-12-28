@@ -1,0 +1,206 @@
+# Scarlit
+
+**Turn a short [Blood](https://github.com/anomalyco/blood) file into an interactive web app.**
+Dropdowns, sliders, tables and charts, with no HTML, CSS or JavaScript to write.
+
+[![CI](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml/badge.svg)](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml)
+![Blood 0.0.25](https://img.shields.io/badge/Blood-0.0.25-c92a2a)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Scarlit is inspired by [Streamlit](https://streamlit.io), not affiliated with it.
+
+![The sales demo: a region dropdown, a summary, a line chart and a table](docs/screenshot.png)
+
+This is the whole app behind that page:
+
+```blood
+namespace sales
+
+layer App: scarlit.App needs { std.sys.Fs } {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("My Sales")
+        try {
+            let sales = scarlit.read_csv("sales.csv")?
+            let area = ui.dropdown("Region", sales.distinct("Region")?)
+            let measure = ui.dropdown("Chart", ["Revenue", "Orders"])
+            let rows = sales.rows_where("Region", area)?
+
+            let orders = total(rows.numbers("Orders")?)
+            let revenue = total(rows.numbers("Revenue")?)
+            ui.text("$area: ${with_commas(orders)} orders and ${with_commas(revenue)} in revenue this year.")
+            ui.line_chart(rows.column("Month")?, rows.numbers(measure)?)
+            ui.table(rows)
+        } catch {
+            scarlit.LoadError { message } => ui.error(message)
+        }
+    }
+}
+```
+
+`draw` runs from top to bottom every time an input changes. Each input returns its current value,
+so the code reads like a script. (`total` and `with_commas` are small helpers in
+[sales.blood](examples/sales/sales.blood).)
+
+## Try it in five minutes
+
+**1. Install Blood 0.0.25.** On Linux or macOS:
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
+sh install.sh --version 0.0.25
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+Linux also needs Clang 16 or newer. On macOS, the Xcode Command Line Tools are enough.
+On Windows, Blood is experimental: follow [Blood's Windows guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/windows-bootstrap.md),
+which needs LLVM and Visual Studio Build Tools with the Windows SDK.
+
+**2. Run the demo** from a clone of this repository:
+
+```sh
+git clone https://github.com/RazanTandan/scarlit.git
+cd scarlit
+blood run scarlit.cli.main -- run examples/sales
+```
+
+The first run compiles Scarlit, which takes a little while. Then your browser opens
+http://127.0.0.1:8501/ with the page above.
+
+**3. Change something.** Pick another region and the summary, chart and table follow.
+Open [examples/sales/sales.blood](examples/sales/sales.blood), change the title, and save:
+the page updates by itself in two or three seconds, and keeps your choices. Edit
+[sales.csv](examples/sales/sales.csv) and the page reruns with the new numbers.
+
+Press Ctrl+C in the terminal to stop.
+
+## What you get
+
+- **One command:** `scarlit run <app>` builds the app, opens the browser and serves the page.
+- **Live reload:** save a `.blood` file and the page rebuilds and reruns. Save a data file and it reruns.
+- **Readable errors:** a build error or a crash appears on the page with its file and line, and the
+  server keeps running. Fix the code, save, and the app comes back.
+- **One state per tab:** each browser tab keeps its own input values. Tabs never affect each other.
+- **Plain text, always:** text from your app is shown as text, never run as HTML.
+
+## The building blocks
+
+| Inputs | Returns |
+|---|---|
+| `ui.text_input("Name", default: "Ada")` | `str` |
+| `ui.number_input("Price", default: 2.5)` | `f64` |
+| `ui.slider("Months", 1, 12)` | `i64`, starting at the minimum |
+| `ui.dropdown("Region", ["North", "South"])` | `str`, starting at the first choice |
+| `ui.button("Save")` | `bool`: `true` only on the rerun its click caused |
+
+| Outputs | Shows |
+|---|---|
+| `ui.title(text)`, `ui.text(text)` | A heading, a paragraph |
+| `ui.error(message)` | A message in a red box |
+| `ui.table(table)` | A `scarlit.Table` of columns and rows |
+| `ui.line_chart(labels, values)` | One point per value, labelled along the bottom |
+
+| Data | Does |
+|---|---|
+| `scarlit.read_csv("sales.csv")` | Reads a CSV file into a `Table`; its first line names the columns |
+| `table.column(name)`, `table.numbers(name)` | One column, as text or as numbers |
+| `table.rows_where(name, value)` | The rows whose cell in that column is `value` |
+| `table.distinct(name)` | Each different value in a column, for a dropdown |
+
+The data helpers fail with one error type, `scarlit.LoadError`, whose message is written to be shown
+with `ui.error`. Two inputs with the same label show an error on the page that asks you to give one of
+them a key: `ui.slider("Size", 0, 10, key: "size-2")`.
+
+[examples/gallery](examples/gallery/gallery.blood) shows every input and output on one page.
+
+## Write your own app
+
+An app is a folder with a `package.blood` and a `.blood` file. For now, put it under `examples/`
+in this repository, so it can use the `scarlit` library next to it:
+
+```blood
+// examples/hello/package.blood
+Package {
+    name: "hello"
+    version: "0.1.0"
+    entry: "hello.main"
+    deps: [Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }]
+}
+```
+
+```blood
+// examples/hello/hello.blood
+namespace hello
+
+layer App: scarlit.App {
+    fn draw(mut ui: scarlit.Ui) {
+        let n = ui.slider("Pick a number", 0, 10)
+        ui.text("You picked $n. Twice that is ${n * 2}.")
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+```
+
+Then run `blood run scarlit.cli.main -- run examples/hello`. Add `--no-browser` to skip opening the
+browser. To skip compiling Scarlit each time, build it once with
+`blood build scarlit.cli.main -o scarlit` and run `./scarlit run examples/hello`.
+
+## How it works
+
+```
+browser tab  ──POST /rerun, GET /version──▶  scarlit run  ──one process per rerun──▶  your app
+             ◀──────── the page as JSON ────                ◀──── prints the page ────
+```
+
+1. `scarlit run` builds your app with `blood build` and serves one page on `127.0.0.1:8501`.
+2. The page's small built-in script sends this tab's input values with every change.
+3. Scarlit runs your app once with those values. `draw` runs from top to bottom and the app prints
+   the page as JSON. The script draws it without reloading.
+4. Each rerun is its own process, so a crash ends that rerun and the server keeps running.
+5. The page asks for the app's version four times a second. That is when Scarlit looks at your files,
+   rebuilds if a `.blood` file changed, and tells the tab to rerun.
+
+The server keeps no state for tabs: each tab holds its own input values, so tabs are independent by design.
+
+## Safety
+
+- Scarlit listens on `127.0.0.1` only, so other computers cannot reach it.
+- It answers only requests addressed to `127.0.0.1` or `localhost`. That stops other websites from
+  reaching it through a domain that points at your computer (DNS rebinding).
+- Reruns must be sent as JSON, which other websites cannot send to it without asking first.
+- The page script sets text with `textContent`, never `innerHTML`, so app text cannot become markup.
+- Scarlit uses no TLS or cryptography: Blood's are not audited yet. It is a local development tool,
+  not a production server.
+
+## Status
+
+Scarlit 0.1 is early, and Blood itself is pre-release, so expect changes.
+
+- **Supported:** Blood 0.0.25, pinned in [workspace.blood](workspace.blood). CI runs `blood check` and
+  `blood test` on Linux. Tested by hand on Windows 11. macOS should work but is untested.
+- **Rebuild time:** about 2 to 2.5 seconds from save to updated page on a laptop, almost all of it Blood's own build.
+- **Not yet:** multiple pages, file uploads, themes, other chart types, and using Scarlit from
+  another repository (that needs a tagged release).
+
+## Developing Scarlit
+
+```sh
+blood check     # type-check everything
+blood test      # run all tests
+```
+
+| Folder | Holds |
+|---|---|
+| [scarlit/](scarlit/) | The library apps use: inputs, outputs, tables and CSV, and the JSON sent to the page |
+| [cli/](cli/) | The `scarlit` command: the server, the page script, reruns and rebuilds |
+| [examples/](examples/) | `hello` (one slider), `gallery` (everything), `sales` (the CSV demo) |
+
+[PLAN.md](PLAN.md) records the design and the decisions behind it.
+
+## License
+
+[MIT](LICENSE)

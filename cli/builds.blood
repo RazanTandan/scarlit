@@ -80,7 +80,9 @@ pub fn build_app(dir: str, number: u64) -> Build needs { std.sys.Fs, std.sys.Pro
     }
     std.sys.Stdio.eprintln("Built in ${seconds_since(started)} s.")
     remove_old_programs(out_dir, number)
-    Build.Ready { exe: std.path.join(out_dir, name) }
+    // A full path, because each rerun starts in the app's folder, not this one.
+    let exe = std.path.join(out_dir, name)
+    Build.Ready { exe: std.sys.Fs.resolve(exe) ?? exe }
 }
 
 /// The page's message for a build that failed: what to do, then Blood's own error output.
