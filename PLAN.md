@@ -308,3 +308,38 @@ every function. Each phase ends with a working demo and waits for approval.
   `Option<bool>` and `Option<i64>`, set only when used.
 - **Checked in a real browser:** 21 checks on the gallery's new section, including sorting, a sort that
   survives a rerun, the image loading, and no script errors.
+
+## Phase 10 notes (2026-12-29)
+
+- **Pages are one value in the tab, kept in the address bar.** `ui.navigation(pages)` returns the page's
+  name; the page script keeps it in `location.hash`, so Back and bookmarks work, and a change of hash is
+  what reruns. An unknown page falls back to the first. It belongs at the top of `draw`, not in a block,
+  because the page script draws it at the top of the sidebar.
+- **Uploads go to their own route.** The page sends the file to `POST /upload` as `application/octet-stream`
+  (like reruns as JSON, other websites cannot send that without asking first), at most 20 MB. The server
+  saves it as `.scarlit/uploads/<FNV-1a hash of the bytes>.<extension>`: the reader's file name gives only
+  the extension, lower-case letters and digits, so it cannot point anywhere else. The tab sends the app
+  the saved path, and `file_uploader` accepts only paths shaped like that. The folder is emptied at each
+  `scarlit run`, and it is hidden, so an upload does not restart the app. FNV is for names, not security.
+- **Dark mode is chosen, not inverted.** Every colour in the page is a CSS variable. The dark set uses the
+  palette's own dark steps, checked with the dataviz validator against `#191919`; the accent is `#e5534b`.
+  The corner button cycles Auto, Dark and Light, kept in `localStorage`. The page also carries
+  `<meta name="darkreader-lock">`: the Dark Reader extension (installed in this machine's Edge) was
+  repainting our dark theme on top, so the progress fill and the page buttons lost their colours.
+- **"Progress and spinner" became what the design allows.** The server's reactor answers one request at
+  a time, and a rerun is one request, so the page cannot hear from the app in the middle of a rerun.
+  So `ui.progress` is a bar drawn at its value, and the page itself shows "Running..." with a spinner when
+  a rerun takes longer than 0.4 seconds. A bar that moves during one rerun, and chat answers that appear
+  word by word, need the `http` package's Exchange model and the app sending more than one line per
+  rerun. That is a bigger change, left for later.
+- **Chat is two elements and the tab's state.** `chat_message(role, text)` shows Markdown; `chat_input`
+  stays at the bottom of the page and returns the message only on the rerun its sending caused. The
+  example talks to Ollama on `127.0.0.1:11434` over plain HTTP, with `http.ClientFetch` allowing HTTP and
+  private addresses (`Client.Live` refuses both, rightly, for the open internet). No TLS is involved.
+  A depending app must grant `http` the caps `Clock, Fs, Net, Process, Random, Scheduler`.
+- **`--timeout <seconds>`** (1 to 3600) replaces the fixed 10 seconds, for apps that wait on a model.
+- **The scatter chart shows at most 3 groups,** not 8: the validator's all-pairs check fails past 3 for
+  colour-blind readers, since every dot can sit next to any other.
+- **Checked in a real browser:** 17 checks on the chat example against a fake Ollama (the running sign,
+  the whole conversation sent, a missing model explained, the theme kept after a reload) and 23 on the
+  explorer (pages, Back, a bookmark, a real file upload, progress, the server refusing a form upload).

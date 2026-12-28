@@ -1,0 +1,24 @@
+namespace scarlit
+
+test "a chat message keeps who sent it and its text" {
+    let ui = Ui.new(Input.empty())
+    ui.chat_message("user", "Hello **there**")
+    let el = ui.page().elements[0]
+    assert el.kind == .ChatMessage
+    assert el.label == "user"
+    assert el.text == "Hello **there**"
+}
+
+test "the chat input gives the message only on the rerun that sent it" {
+    let typed = Input.empty().with("chat_input:Ask", "  How hot is Pune?  ")
+    let sent = Ui.new(typed.clone().clicking("chat_input:Ask"))
+    assert sent.chat_input("Ask") == .Some("How hot is Pune?")
+    let later = Ui.new(typed)
+    assert later.chat_input("Ask") == .None
+}
+
+test "an empty message is not sent" {
+    let ui = Ui.new(Input.empty().with("chat_input:Ask", "   ").clicking("chat_input:Ask"))
+    assert ui.chat_input("Ask") == .None
+    assert ui.page().elements[0].kind == .ChatInput
+}

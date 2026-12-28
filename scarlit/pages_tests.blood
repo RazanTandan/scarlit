@@ -1,0 +1,82 @@
+namespace scarlit
+
+priv fn first_element(ui: Ui) -> Element {
+    ui.page().elements[0].clone()
+}
+
+test "navigation starts on the first page and follows the tab's choice" {
+    let pages: Vec<str> = ["Home", "Charts", "About"]
+    let start = Ui.new(Input.empty())
+    assert start.navigation(pages) == "Home"
+    let el = first_element(start)
+    assert el.kind == .Navigation
+    assert el.id == "navigation:"
+    assert el.choices == pages
+    let later = Ui.new(Input.empty().with("navigation:", "Charts"))
+    assert later.navigation(pages) == "Charts"
+}
+
+test "navigation to a page that is gone shows the first" {
+    let pages: Vec<str> = ["Home", "Charts"]
+    let ui = Ui.new(Input.empty().with("navigation:", "Old page"))
+    assert ui.navigation(pages) == "Home"
+}
+
+test "navigation refuses pages with the same name, and blocks around it" {
+    let twice: Vec<str> = ["Home", "Home"]
+    let ui = Ui.new(Input.empty())
+    let _ = ui.navigation(twice)
+    assert first_element(ui).kind == .Error
+    let pages: Vec<str> = ["Home"]
+    let inside = Ui.new(Input.empty())
+    inside.sidebar { ui => ui.navigation(pages) }
+    assert std.json.encode(inside.page()).contains("ui.navigation belongs at the top of draw")
+}
+
+priv fn upload_value(name: str, path: str) -> str {
+    std.json.encode(UploadedFile { name: name.clone(), path: path.clone(), size: 12 })
+}
+
+test "an uploaded file comes back from the tab's value" {
+    let input = Input.empty().with("file_uploader:Data", upload_value("sales.csv", ".scarlit/uploads/ab12.csv"))
+    let ui = Ui.new(input)
+    let file = ui.file_uploader("Data")
+    assert file == .Some(UploadedFile { name: "sales.csv", path: ".scarlit/uploads/ab12.csv", size: 12 })
+    let el = first_element(ui)
+    assert el.kind == .FileUploader
+    assert el.text == "sales.csv"
+    assert el.value == 12
+}
+
+test "no upload gives none" {
+    let ui = Ui.new(Input.empty())
+    assert ui.file_uploader("Data") == .None
+    assert first_element(ui).text == ""
+}
+
+test "an upload value that points outside the uploads folder is refused" {
+    let none: Vec<str> = []
+    assert uploaded_file(upload_value("x", "../secret.txt"), none) == .None
+    assert uploaded_file(upload_value("x", ".scarlit/uploads/../../secret.txt"), none) == .None
+    assert uploaded_file(upload_value("x", "C:\\secret.txt"), none) == .None
+    assert uploaded_file(upload_value("x", ".scarlit/uploads/.hidden"), none) == .None
+    assert uploaded_file("not json", none) == .None
+}
+
+test "an upload of a type the uploader does not take is refused" {
+    let types: Vec<str> = ["csv"]
+    assert uploaded_file(upload_value("notes.TXT", ".scarlit/uploads/1.txt"), types) == .None
+    assert uploaded_file(upload_value("Sales.CSV", ".scarlit/uploads/1.csv"), types) != .None
+}
+
+test "progress is kept between 0 and 1, with its words" {
+    let ui = Ui.new(Input.empty())
+    ui.progress(0.25, text: "A quarter")
+    ui.progress(3.0)
+    ui.progress(-1.0)
+    let page = ui.page()
+    assert page.elements[0].number == 0.25
+    assert page.elements[0].text == "A quarter"
+    assert page.elements[1].number == 1.0
+    assert page.elements[2].number == 0.0
+}

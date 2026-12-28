@@ -154,6 +154,10 @@ priv fn series_problem(chart: str, labels: Vec<str>, series: Vec<Series>, stacke
     ""
 }
 
+/// The most groups a scatter chart colours. Its dots mix all over the chart, so every pair of colours must
+/// differ, and only the first 3 palette colours do for colour-blind readers.
+pub const MOST_SCATTER_GROUPS: u64 = 3
+
 /// The names under a scatter chart's axes, and the group of each point.
 pub struct ScatterSettings {
     pub x_title: str = ""
@@ -164,7 +168,7 @@ pub struct ScatterSettings {
 
 /// Shows a scatter chart: one dot per pair of `x` and `y` values. With `groups`, the dots are
 /// coloured by group and a legend names them. Shows an error instead if the lists differ in
-/// length, a value is not a finite number, or there are more than 8 groups.
+/// length, a value is not a finite number, or there are more than 3 groups.
 pub fn Ui.scatter_chart(mut ui: Ui, x: Vec<f64>, y: Vec<f64>, settings: ScatterSettings = ScatterSettings {}) {
     let problem = scatter_problem(x, y, settings.groups)
     if !problem.is_empty() {
@@ -198,8 +202,8 @@ priv fn scatter_problem(x: Vec<f64>, y: Vec<f64>, groups: Vec<str>) -> str {
     for g in groups {
         if !distinct.contains(g) { distinct.push(g.clone()) }
     }
-    if distinct.len() > MOST_SERIES {
-        return "The scatter chart has ${distinct.len()} groups, but it shows at most $MOST_SERIES. Join the smallest into \"Other\"."
+    if distinct.len() > MOST_SCATTER_GROUPS {
+        return "The scatter chart has ${distinct.len()} groups, but it shows at most $MOST_SCATTER_GROUPS. Past 3, dots of different groups get hard to tell apart: join the rest into \"Other\", or draw a chart per group."
     }
     ""
 }

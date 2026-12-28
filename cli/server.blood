@@ -3,14 +3,16 @@ namespace scarlit.cli
 const ROUTE_PAGE: u32 = 0
 const ROUTE_RERUN: u32 = 1
 const ROUTE_VERSION: u32 = 2
+const ROUTE_UPLOAD: u32 = 3
 
-/// The browser side: the page at `/`, one rerun for each POST to `/rerun`, and the app's
-/// version at `/version`, which each open tab asks for four times a second.
-pub layer Server(port: u16): http.App needs { Rerun, Builds } {
+/// The browser side: the page at `/`, one rerun for each POST to `/rerun`, the app's version at
+/// `/version`, which each open tab asks for four times a second, and file uploads at `/upload`.
+pub layer Server(port: u16): http.App needs { Rerun, Builds, Uploads } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", ROUTE_PAGE)?
         b.add(.Post, "/rerun", ROUTE_RERUN)?
         b.add(.Get, "/version", ROUTE_VERSION)?
+        b.add(.Post, "/upload", ROUTE_UPLOAD)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -21,6 +23,7 @@ pub layer Server(port: u16): http.App needs { Rerun, Builds } {
         match req.route_id {
             ROUTE_RERUN => answer_rerun(req)
             ROUTE_VERSION => json_response(200, std.json.encode(VersionAnswer { version: Builds.refresh() }))
+            ROUTE_UPLOAD => answer_upload(req)
             _ => http.Response.text(200, page_html()).with_content_type("text/html; charset=utf-8")
         }
     }
@@ -50,6 +53,30 @@ priv fn answer_rerun(req: http.Request) -> http.Response needs { Rerun } {
         std.json.Bad { .. } => return json_response(400, error_json("The rerun request is not valid JSON."))
     }
     json_response(200, Rerun.rerun(input))
+}
+
+/// The answer to an upload: where the file was saved, relative to the app's folder.
+@derive(std.Json, Eq, Show)
+pub struct UploadAnswer {
+    pub path: str
+}
+
+/// Saves one uploaded file. It must be sent as `application/octet-stream`, which, like JSON, a browser
+/// will not send to another site's server without asking first, so other pages cannot upload files.
+/// The `X-Scarlit-Name` header carries the file's name, for its extension only.
+priv fn answer_upload(req: http.Request) -> http.Response needs { Uploads } {
+    let content_type = req.header("Content-Type") ?? ""
+    if !content_type.starts_with("application/octet-stream") {
+        return json_response(415, error_json("An upload must be sent as application/octet-stream."))
+    }
+    let data = req.body_bytes()
+    if data.len() > scarlit.LARGEST_UPLOAD_BYTES {
+        return json_response(413, error_json("The file is larger than 20 MB."))
+    }
+    let path = Uploads.save(req.header("X-Scarlit-Name") ?? "", data) catch {
+        std.sys.IoError { .. } => return json_response(500, error_json("Scarlit could not save the file in the app's folder."))
+    }
+    json_response(200, std.json.encode(UploadAnswer { path }))
 }
 
 priv fn json_response(status: u16, json: str) -> http.Response {

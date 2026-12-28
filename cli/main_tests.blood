@@ -39,3 +39,11 @@ test "a folder without a package.blood is not an app" {
         assert not_an_app_message("apps/empty").contains("no package.blood")
     }
 }
+
+test "--timeout sets how long a rerun may take" {
+    assert parse_args(["run", "examples/chat", "--timeout", "120"]) == .Some(Command { path: "examples/chat", timeout_seconds: 120 })
+    assert parse_args(["run", "x", "--no-browser", "--timeout", "30"]) == .Some(Command { path: "x", open_browser: false, timeout_seconds: 30 })
+    assert parse_args(["run", "x", "--timeout"]) == .None
+    assert parse_args(["run", "x", "--timeout", "0"]) == .None
+    assert parse_args(["run", "x", "--timeout", "soon"]) == .None
+}

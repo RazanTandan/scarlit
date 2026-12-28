@@ -1,0 +1,10 @@
+// Blood's http package asks for the same capabilities here as in the `scarlit` command.
+Package {
+    name: "chat"
+    version: "0.1.0"
+    entry: "chat.main"
+    deps: [
+        Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

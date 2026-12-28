@@ -3,13 +3,15 @@ namespace scarlit.cli
 /// The port Scarlit serves on, on 127.0.0.1 only.
 const PORT: u16 = 8501
 
-const USAGE: str = "Usage: scarlit run <app folder or .blood file> [--no-browser]"
+const USAGE: str = "Usage: scarlit run <app folder or .blood file> [--no-browser] [--timeout <seconds>]"
 
 /// What `scarlit` was asked to do.
 @derive(Eq, Show)
 pub struct Command {
     pub path: str
     pub open_browser: bool = true
+    /// How long one rerun may take before the app is stopped.
+    pub timeout_seconds: u64 = DEFAULT_TIMEOUT_SECONDS
 }
 
 /// `scarlit run <app>`: builds the app, opens it in the browser, and serves it until Ctrl+C,
@@ -34,11 +36,13 @@ pub fn main() -> u8 {
         }
         defer { std.sys.Net.close(move listener) ?? () }
         let url = "http://127.0.0.1:${PORT}/"
-        provide { Builds.Watching(dir.clone()), Rerun.Child(dir.clone()), Server(PORT) } {
+        clear_uploads(dir)
+        let options = http.ServeOptions { config: http.Config { max_body: scarlit.LARGEST_UPLOAD_BYTES + 64 * 1024 } }
+        provide { Builds.Watching(dir.clone()), Rerun.Child(dir.clone(), command.timeout_seconds), Uploads.InFolder(dir.clone()), Server(PORT) } {
             let _ = Builds.refresh()
             std.sys.Stdio.eprintln("Scarlit is serving $dir at $url  (Ctrl+C stops it)")
             if command.open_browser { open_browser(url) }
-            http.serve_on(listener, http.ServeOptions {}, { _ => .Continue }) catch {
+            http.serve_on(listener, options, { _ => .Continue }) catch {
                 std.sys.IoError { .. } => {
                     std.sys.Stdio.eprintln("The server stopped because of a network error.")
                     return 1
@@ -53,15 +57,25 @@ pub fn main() -> u8 {
     }
 }
 
-/// Reads `run <app> [--no-browser]`. Anything else is `.None`, so the usage is shown.
+/// Reads `run <app> [--no-browser] [--timeout <seconds>]`. Anything else is `.None`, so the usage is shown.
 pub fn parse_args(args: Vec<str>) -> Option<Command> {
     if args.len() < 2 || args[0] != "run" {
         return .None
     }
     let command = Command { path: args[1].clone() }
-    for i in 2..args.len() {
-        if args[i] != "--no-browser" { return .None }
-        command.open_browser = false
+    let i: u64 = 2
+    while i < args.len() {
+        if args[i] == "--no-browser" {
+            command.open_browser = false
+        } else if args[i] == "--timeout" && i + 1 < args.len() {
+            let seconds = std.num.parse_u64(args[i + 1]) catch { _ => return .None }
+            if seconds < 1 || seconds > 3600 { return .None }
+            command.timeout_seconds = seconds
+            i = i + 1
+        } else {
+            return .None
+        }
+        i = i + 1
     }
     .Some(command)
 }

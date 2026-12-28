@@ -1,0 +1,158 @@
+namespace chat
+
+// A chat with a language model running on this computer, through Ollama (https://ollama.com).
+// It talks to 127.0.0.1:11434 over plain HTTP, so nothing leaves the computer and no TLS is involved.
+// With no model running it echoes what you write, so the page still works.
+//
+// Run it with:  scarlit run examples/chat --timeout 120
+// (a model can take longer to answer than the usual 10 seconds a rerun may take).
+
+/// One message of the conversation, in the shape Ollama reads and writes.
+@derive(std.Json, Eq, Show)
+priv struct Message {
+    role: str
+    content: str
+}
+
+/// The answer to the newest message, and whether a model gave it.
+@derive(Eq, Show)
+priv struct Reply {
+    text: str
+    /// Why no model answered, or "" if one did.
+    problem: str = ""
+}
+
+/// Something that answers a conversation. `Model.Ollama` asks a local model; tests use a stand-in.
+priv service Model {
+    fn reply(model: str, messages: Vec<Message>) -> Reply
+}
+
+layer App: scarlit.App needs { Model } {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("Chat")
+        let model = ui.sidebar { ui =>
+            ui.header("Model")
+            let name = ui.text_input("Ollama model", default: "llama3.2")
+            ui.caption("Answers come from a model on this computer, through Ollama at 127.0.0.1:11434.")
+            if ui.button("Clear the chat") { ui.forget_state("messages") }
+            name
+        }
+        let messages: Vec<Message> = ui.state("messages", [])
+        let problem = ""
+        if ui.chat_input("Ask something") is .Some(question) {
+            messages.push(Message { role: "user", content: question.clone() })
+            let reply = Model.reply(model, messages)
+            messages.push(Message { role: "assistant", content: reply.text.clone() })
+            ui.set_state("messages", messages)
+            problem = reply.problem.clone()
+        }
+        if !problem.is_empty() { ui.warning(problem) }
+        if messages.is_empty() { ui.caption("Write a message in the box at the bottom to start.") }
+        for m in messages {
+            ui.chat_message(m.role, m.content)
+        }
+    }
+}
+
+/// Where Ollama listens: this computer only.
+const OLLAMA_CHAT: str = "http://127.0.0.1:11434/api/chat"
+
+@derive(std.Json)
+priv struct ChatRequest {
+    model: str
+    messages: Vec<Message>
+    stream: bool
+}
+
+@derive(std.Json)
+priv struct ChatAnswer {
+    message: Message
+}
+
+/// Asks Ollama's chat API for the next message. If Ollama is not running, or has no such model,
+/// answers with an echo instead and says why.
+priv layer Model.Ollama: Model needs { http.Client } {
+    fn reply(model: str, messages: Vec<Message>) -> Reply {
+        let body = std.json.encode(ChatRequest { model: model.clone(), messages: messages.clone(), stream: false })
+        let wait = http.ClientTimeout { connect_ms: 2_000, headers_ms: 110_000, total_ms: 115_000 }
+        let response = http.Client.post(OLLAMA_CHAT, .Json { data: body }, http.RequestOptions { timeout: .Some(wait) }) catch {
+            _ => return echo(messages, "No model answered at 127.0.0.1:11434. Start Ollama (ollama serve) to chat with a real model; until then this page echoes you.")
+        }
+        if response.status == 404 {
+            return echo(messages, "Ollama has no model called \"$model\". Get it with: ollama pull $model")
+        }
+        let answer = response.json<ChatAnswer>() catch {
+            _ => return echo(messages, "Ollama answered with something this page cannot read (status ${response.status}).")
+        }
+        Reply { text: answer.message.content.clone() }
+    }
+}
+
+/// The stand-in answer: the newest message, said back.
+priv fn echo(messages: Vec<Message>, problem: str) -> Reply {
+    let last = if messages.is_empty() { "" } else { messages[messages.len() - 1].content.clone() }
+    Reply { text: "You said: $last", problem: problem.clone() }
+}
+
+pub fn main() -> u8 {
+    // Plain HTTP to a private address is off by default in Blood's client; this app talks only to Ollama on this computer.
+    let local = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+    provide { std.sys.Host, http.LiteralLookup, http.ClientFetch(local), Model.Ollama, App } {
+        scarlit.render()
+    }
+}
+
+// Tests, with a stand-in model
+
+/// For tests: answers every conversation with how many messages it has.
+priv layer Model.Counting: Model {
+    fn reply(model: str, messages: Vec<Message>) -> Reply {
+        Reply { text: "$model saw ${messages.len()} messages" }
+    }
+}
+
+priv fn kinds(page: scarlit.Page) -> Vec<scarlit.Kind> {
+    let found: Vec<scarlit.Kind> = []
+    for el in page.elements {
+        found.push(el.kind)
+    }
+    found
+}
+
+test "a message is answered and both are kept" {
+    provide { Model.Counting, App } {
+        let input = scarlit.Input.empty().with("chat_input:Ask something", "Hello").clicking("chat_input:Ask something")
+        let page = scarlit.draw_page(input)
+        let said: Vec<str> = []
+        for el in page.elements {
+            if el.kind == .ChatMessage { said.push("${el.label}: ${el.text}") }
+        }
+        assert said == ["user: Hello", "assistant: llama3.2 saw 1 messages"]
+        let kept = page.state.get_cloned("messages") ?? ""
+        assert std.json.decode<Vec<Message>>(kept)?.len() == 2
+    }
+}
+
+test "the conversation carries on from the tab's state" {
+    provide { Model.Counting, App } {
+        let before: Vec<Message> = [Message { role: "user", content: "Hi" }, Message { role: "assistant", content: "Hello" }]
+        let input = scarlit.Input.empty().keeping("messages", before).with("chat_input:Ask something", "And?").clicking("chat_input:Ask something")
+        let page = scarlit.draw_page(input)
+        assert std.json.encode(page).contains("llama3.2 saw 3 messages")
+    }
+}
+
+test "an empty chat says how to start, and a rerun without sending adds nothing" {
+    provide { Model.Counting, App } {
+        let page = scarlit.draw_page(scarlit.Input.empty().with("chat_input:Ask something", "typed, not sent"))
+        assert !kinds(page).contains(.ChatMessage)
+        assert std.json.encode(page).contains("Write a message in the box")
+    }
+}
+
+test "with no model, the page echoes and says why" {
+    let messages: Vec<Message> = [Message { role: "user", content: "Ping" }]
+    let reply = echo(messages, "No model answered.")
+    assert reply.text == "You said: Ping"
+    assert reply.problem == "No model answered."
+}

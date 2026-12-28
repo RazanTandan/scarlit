@@ -1,0 +1,145 @@
+namespace explorer
+
+// A small CSV explorer on three pages: upload a file (or use the sample), look at a column, and read
+// about the app. It shows ui.navigation, ui.file_uploader, ui.progress, and ui.state carrying the
+// chosen file from one page to the next.
+
+/// The CSV the reader is looking at: one they uploaded, or the sample next to this file.
+@derive(std.Json, Eq, Show)
+priv struct Dataset {
+    name: str
+    path: str
+}
+
+priv fn sample() -> Dataset {
+    Dataset { name: "sample.csv", path: "sample.csv" }
+}
+
+layer App: scarlit.App needs { std.sys.Fs } {
+    fn draw(mut ui: scarlit.Ui) {
+        let page = ui.navigation(["Data", "Explore", "About"])
+        ui.title(page)
+        match page {
+            "Data" => data_page(mut ui)
+            "Explore" => explore_page(mut ui)
+            _ => about_page(mut ui)
+        }
+    }
+}
+
+/// Upload a CSV file, or use the sample, and see it as a table.
+priv fn data_page(mut ui: scarlit.Ui) needs { std.sys.Fs } {
+    let types: Vec<str> = ["csv"]
+    if ui.file_uploader("A CSV file", types: types) is .Some(file) {
+        ui.set_state("data", Dataset { name: file.name.clone(), path: file.path.clone() })
+    }
+    let data: Dataset = ui.state("data", sample())
+    if data == sample() { ui.caption("Showing the sample until you upload a file.") }
+    let table = scarlit.read_csv(data.path) catch {
+        scarlit.LoadError { message } => {
+            ui.error(message)
+            return
+        }
+    }
+    ui.text("${data.name}: ${table.rows.len()} rows and ${table.columns.len()} columns.")
+    ui.data_table(table, height: 320)
+}
+
+/// One column at a time: how full it is, and its numbers as a chart.
+priv fn explore_page(mut ui: scarlit.Ui) needs { std.sys.Fs } {
+    let data: Dataset = ui.state("data", sample())
+    let table = scarlit.read_csv(data.path) catch {
+        scarlit.LoadError { message } => {
+            ui.error(message)
+            return
+        }
+    }
+    if table.columns.is_empty() {
+        ui.warning("${data.name} has no columns.")
+        return
+    }
+    ui.caption("From ${data.name}. Pick another file on the Data page.")
+    let column = ui.dropdown("Column", table.columns)
+    let cells = table.column(column) ?? []
+    let filled = filled_count(cells)
+    let share = if cells.is_empty() { 0.0 } else { filled.to_f64() / cells.len().to_f64() }
+    ui.progress(share, text: "$filled of ${cells.len()} cells filled")
+    let numbers = table.numbers(column) catch {
+        scarlit.LoadError { .. } => {
+            ui.info("\"$column\" is not all numbers, so there is no chart of it. Pick a column of numbers.")
+            return
+        }
+    }
+    ui.line_chart(row_labels(numbers.len()), numbers)
+}
+
+priv fn about_page(mut ui: scarlit.Ui) {
+    ui.markdown("This app is three pages in one Blood file. Each page is a function, and `ui.navigation` picks which one runs.\n\nThe page you are on is in the address bar, so **Back** works and a bookmark opens the same page.")
+    ui.code("let page = ui.navigation([\"Data\", \"Explore\", \"About\"])\nmatch page {\n    \"Data\" => data_page(mut ui)\n    \"Explore\" => explore_page(mut ui)\n    _ => about_page(mut ui)\n}")
+}
+
+priv fn filled_count(cells: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for cell in cells {
+        if !cell.trim().is_empty() { n = n + 1 }
+    }
+    n
+}
+
+/// "1", "2", ... for a chart of rows.
+priv fn row_labels(count: u64) -> Vec<str> {
+    let labels: Vec<str> = []
+    for i in 0..count {
+        labels.push("${i + 1}")
+    }
+    labels
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+
+// Tests
+
+const SMALL: str = "Region,Orders\nNorth,3\nSouth,\nEast,5\n"
+
+priv fn page_with(input: scarlit.Input) -> scarlit.Page needs { std.sys.Fs } {
+    std.sys.Fs.write("sample.csv", std.bytes.of_str(SMALL)) ?? ()
+    provide { App } { scarlit.draw_page(input) }
+}
+
+test "the app opens on the data page with the sample" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty())
+        assert page.elements[0].kind == .Navigation
+        assert page.elements[1].text == "Data"
+        assert std.json.encode(page).contains("sample.csv: 3 rows and 2 columns.")
+    }
+}
+
+test "an uploaded file is kept for the other pages" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(".scarlit/uploads")?
+        std.sys.Fs.write(".scarlit/uploads/abc.csv", std.bytes.of_str("A\n1\n2\n"))?
+        let upload = std.json.encode(scarlit.UploadedFile { name: "mine.csv", path: ".scarlit/uploads/abc.csv", size: 6 })
+        let data = page_with(scarlit.Input.empty().with("file_uploader:A CSV file", upload))
+        assert std.json.encode(data).contains("mine.csv: 2 rows and 1 columns.")
+        let kept = data.state.get_cloned("data") ?? ""
+        let explore = page_with(scarlit.Input.empty().with("navigation:", "Explore").keeping("data", std.json.decode<Dataset>(kept)?))
+        assert std.json.encode(explore).contains("From mine.csv.")
+    }
+}
+
+test "the explore page shows how full a column is" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty().with("navigation:", "Explore").with("dropdown:Column", "Orders"))
+        let progress: Vec<scarlit.Element> = []
+        for el in page.elements {
+            if el.kind == .Progress { progress.push(el.clone()) }
+        }
+        assert progress.len() == 1
+        assert progress[0].text == "2 of 3 cells filled"
+    }
+}

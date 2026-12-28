@@ -1,0 +1,104 @@
+namespace scarlit
+
+// Several pages in one app, a file the reader uploads, and a progress bar.
+
+/// Splits the app into pages. Shows their names at the top of the sidebar and returns the one the
+/// reader is on, starting at the first: draw that page after it. The page shows in the address bar,
+/// so the browser's back button, reloads and bookmarks keep it.
+pub fn Ui.navigation(mut ui: Ui, pages: Vec<str>) -> str {
+    if pages.is_empty() {
+        ui.error("ui.navigation has no pages. Give it the name of each page.")
+        return ""
+    }
+    let first = pages[0].clone()
+    if !ui.blocks.is_empty() {
+        ui.error("ui.navigation belongs at the top of draw, not inside a block.")
+        return first
+    }
+    let seen: Vec<str> = []
+    for page in pages {
+        if page.is_empty() || seen.contains(page) {
+            ui.error("Each page of ui.navigation needs a name of its own, and \"$page\" is empty or used twice.")
+            return first
+        }
+        seen.push(page.clone())
+    }
+    let .Some(id) = claim_id(mut ui, "navigation", "", "") else { return first }
+    let asked = tab_value(ui, id) ?? ""
+    let shown = if pages.contains(asked) { asked } else { first }
+    ui.page.elements.push(Element { kind: .Navigation, id, choices: pages.clone(), text: shown.clone() })
+    shown
+}
+
+/// A file the reader uploaded. Scarlit saves it in the app's folder, under `.scarlit/uploads`,
+/// so read it from `path` like any other file: `scarlit.read_csv(file.path)`.
+@derive(std.Json, Eq, Show)
+pub struct UploadedFile {
+    /// The file's name on the reader's computer.
+    pub name: str
+    /// Where Scarlit saved it, relative to the app's folder.
+    pub path: str
+    /// Its size in bytes.
+    pub size: u64
+}
+
+/// Where uploads are saved, relative to the app's folder. Hidden folders are not watched, so an
+/// upload does not restart the app.
+pub const UPLOADS_FOLDER: str = ".scarlit/uploads"
+
+/// The largest file a reader can upload.
+pub const LARGEST_UPLOAD_BYTES: u64 = 20 * 1024 * 1024
+
+/// Optional settings for `file_uploader`.
+pub struct FileUploaderSettings {
+    /// The file types to accept, by extension without the dot, such as `["csv", "txt"]`. Empty for any.
+    pub types: Vec<str> = []
+    pub key: str = ""
+}
+
+/// Shows a box to upload a file (up to 20 MB) and returns the file this tab uploaded, if any.
+/// It stays uploaded through later reruns until the reader removes it.
+pub fn Ui.file_uploader(mut ui: Ui, label: str, settings: FileUploaderSettings = FileUploaderSettings {}) -> Option<UploadedFile> {
+    let .Some(id) = claim_id(mut ui, "file_uploader", label, settings.key) else { return .None }
+    let file = uploaded_file(tab_value(ui, id) ?? "", settings.types)
+    let el = Element { kind: .FileUploader, id, label: label.clone(), choices: settings.types.clone() }
+    if file is .Some(f) {
+        el.text = f.name.clone()
+        el.value = f.size.to_i64()
+    }
+    ui.page.elements.push(el)
+    file
+}
+
+/// The upload a tab's value describes, or none if it describes nothing Scarlit saved: a path outside
+/// the uploads folder is refused, so a value can never point the app at another file.
+pub fn uploaded_file(value: str, types: Vec<str>) -> Option<UploadedFile> {
+    if value.is_empty() { return .None }
+    let file = std.json.decode<UploadedFile>(value) catch { std.json.Bad { .. } => return .None }
+    let parts = file.path.split("/")
+    if parts.len() != 3 || "${parts[0]}/${parts[1]}" != UPLOADS_FOLDER || parts[2].is_empty() || parts[2].starts_with(".") || parts[2].contains("\\") {
+        return .None
+    }
+    if !types.is_empty() {
+        let ext = (std.path.extension(file.name) ?? "").lower()
+        if !types.contains(ext) { return .None }
+    }
+    .Some(file)
+}
+
+/// Optional settings for `progress`.
+pub struct ProgressSettings {
+    /// Words beside the bar, such as "Loaded 3 of 10 files".
+    pub text: str = ""
+}
+
+/// Shows a progress bar filled to `fraction`, from 0.0 (empty) to 1.0 (full).
+/// The page shows a "Running..." sign by itself whenever a rerun takes a while.
+pub fn Ui.progress(mut ui: Ui, fraction: f64, settings: ProgressSettings = ProgressSettings {}) {
+    if !is_finite(fraction) {
+        ui.error("ui.progress was given a fraction that is not a finite number.")
+        return
+    }
+    let clamped = if fraction < 0.0 { 0.0 } else if fraction > 1.0 { 1.0 } else { fraction }
+    ui.page.elements.push(Element { kind: .Progress, number: clamped, text: settings.text.clone() })
+}

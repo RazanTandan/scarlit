@@ -1,7 +1,7 @@
 # Scarlit
 
 **Turn a short [Blood](https://github.com/anomalyco/blood) file into an interactive web app.**
-Dropdowns, sliders, tables and charts, with no HTML, CSS or JavaScript to write.
+Inputs, charts, tables, pages, file uploads and chat, with no HTML, CSS or JavaScript to write.
 
 [![CI](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml/badge.svg)](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml)
 ![Blood 0.0.25](https://img.shields.io/badge/Blood-0.0.25-c92a2a)
@@ -82,6 +82,9 @@ Press Ctrl+C in the terminal to stop.
   server keeps running. Fix the code, save, and the app comes back.
 - **One state per tab:** each browser tab keeps its own input values. Tabs never affect each other.
 - **Plain text, always:** text from your app is shown as text, never run as HTML.
+- **Light and dark:** the page follows your system's theme. The button in the top corner picks
+  light or dark instead, and the choice is remembered.
+- **A sign while it works:** a rerun that takes longer than 0.4 seconds shows "Running..." in the corner.
 
 ## The building blocks
 
@@ -100,6 +103,8 @@ Press Ctrl+C in the terminal to stop.
 | `ui.range_slider("Years", 2022, 2026)` | `(i64, i64)`: the low and high ends, starting at the whole range |
 | `ui.date_input("Day", min: "2025-01-01")` | `str` as `YYYY-MM-DD`, starting at `default:` or today |
 | `ui.download_button("Download", data, "report.csv")` | Nothing: saves `data` as a file, without a rerun |
+| `ui.file_uploader("A CSV file", types: ["csv"])` | `Option<scarlit.UploadedFile>`: the file's `name`, `size`, and the `path` to read it from |
+| `ui.chat_input("Ask something")` | `Option<str>`: the message, on the rerun its sending caused |
 
 Every input takes `key:` too, to tell apart two inputs with the same label.
 
@@ -118,6 +123,8 @@ Every input takes `key:` too, to tell apart two inputs with the same label.
 | `ui.data_table(table, height: 400)` | A table the reader sorts by clicking a column's name, scrolling past `height` pixels. Number columns sort as numbers |
 | `ui.image("photo.png", caption: "...", width: 300)` | A PNG, JPEG, GIF, WebP or SVG file from the app's folder (up to 10 MB), or an `https://` link |
 | `ui.json(value)`, `ui.json_text(text)` | Any `@derive(std.Json)` value, or JSON text, as a tree that folds. `expanded: false` starts it folded |
+| `ui.progress(0.4, text: "4 of 10 done")` | A bar filled to a fraction from 0 to 1, with words under it |
+| `ui.chat_message("user", text)` | One chat message as Markdown, marked "You" for `"user"` and "AI" for `"assistant"` |
 
 | Charts | Shows |
 |---|---|
@@ -130,8 +137,9 @@ Every input takes `key:` too, to tell apart two inputs with the same label.
 | `ui.bar_chart_series(labels, series, stacked: true)` | One bar per series for each label, side by side or stacked |
 | `ui.scatter_chart(x, y, x_title: "Rain", y_title: "AQI", groups: cities)` | One dot per point, coloured by group when `groups:` names one per point |
 
-A chart shows at most 8 series or groups, each in its own colour from a palette that stays easy to
-tell apart for colour-blind readers. Hovering a chart shows its values. A chart given numbers that do
+A chart shows at most 8 series, and a scatter chart at most 3 groups, each in its own colour from a
+palette that stays easy to tell apart for colour-blind readers. Past 3 groups, the dots of a scatter
+chart get hard to tell apart, so join the rest into "Other" or draw a chart per group. Hovering a chart shows its values. A chart given numbers that do
 not fit, such as a series one value short, shows an error that says what to fix.
 
 | Data | Does |
@@ -202,6 +210,66 @@ ui.text("Clicked $clicks times.")
 Any type with `@derive(std.Json)` can be kept: numbers, text, lists, your own structs. Each tab has its
 own state. It lasts while the tab is open, also when you edit and rebuild the app, and starts over
 when the tab is reloaded or closed.
+
+### Pages
+
+`ui.navigation` lists the pages in the sidebar and returns the one the reader is on. Draw that page,
+for example with one function per page:
+
+```blood
+let page = ui.navigation(["Data", "Explore", "About"])
+match page {
+    "Data" => data_page(mut ui)
+    "Explore" => explore_page(mut ui)
+    _ => about_page(mut ui)
+}
+```
+
+The page starts on the first one. The page's name is in the address bar, so Back works and a
+bookmark opens the same page. Call `ui.navigation` once, at the top of `draw`, and keep what pages
+share, such as an uploaded file, in the tab's state. [examples/explorer](examples/explorer/explorer.blood)
+has three pages, an upload and a progress bar.
+
+### Uploads
+
+`ui.file_uploader` gives back the file this tab uploaded, saved in the app's folder. Read it from its `path`:
+
+```blood
+if ui.file_uploader("A CSV file", types: ["csv"]) is .Some(file) {
+    let table = scarlit.read_csv(file.path) catch {
+        scarlit.LoadError { message } => {
+            ui.error(message)
+            return
+        }
+    }
+    ui.text("${file.name}: ${table.rows.len()} rows")
+}
+```
+
+A file can be up to 20 MB. Uploads are saved in the app's `.scarlit/uploads` folder, which Scarlit
+empties each time `scarlit run` starts, so keep a copy of anything you need.
+
+### Chat
+
+Keep the messages in the tab's state, show them with `ui.chat_message`, and add to them when
+`ui.chat_input` returns a message. The box stays at the bottom of the page: Enter sends, Shift+Enter
+starts a new line.
+
+```blood
+let messages: Vec<Message> = ui.state("messages", [])
+if ui.chat_input("Ask something") is .Some(question) {
+    messages.push(Message { role: "user", content: question.clone() })
+    messages.push(Message { role: "assistant", content: answer(messages) })
+    ui.set_state("messages", messages)
+}
+for m in messages {
+    ui.chat_message(m.role, m.content)
+}
+```
+
+[examples/chat](examples/chat/chat.blood) talks to a language model on your own computer through
+[Ollama](https://ollama.com), at `127.0.0.1:11434`. With Ollama installed, run `ollama pull llama3.2`,
+then `scarlit run examples/chat`. Without it, the app says so and echoes what you write.
 
 ### Loading data once
 
@@ -283,7 +351,8 @@ pub fn main() -> u8 {
 ```
 
 **5. Run it:** `scarlit run .` from the app's folder, or `scarlit run path/to/hello.blood`.
-Add `--no-browser` to skip opening the browser.
+Add `--no-browser` to skip opening the browser. A rerun that takes longer than 10 seconds is
+stopped; for an app that needs longer, such as one waiting on a language model, add `--timeout 60`.
 
 An app that reads files, with `read_csv` or `ui.image`, says so on its layer, as the demo does: `layer App: scarlit.App needs { std.sys.Fs }`.
 
@@ -303,7 +372,7 @@ browser tab  ──POST /rerun, GET /version──▶  scarlit run  ──one li
    bottom and the app answers with the page as JSON. The script draws it without reloading.
 4. Your app runs in its own process, so a crash ends that rerun and the server keeps running: the
    page shows the app's error, and the next rerun starts the app again. A rerun that takes longer
-   than 10 seconds is stopped the same way.
+   than 10 seconds (or `--timeout`) is stopped the same way.
 5. The page asks for the app's version four times a second. That is when Scarlit looks at your files,
    rebuilds if a `.blood` file changed, and tells the tab to rerun. Any change in the app's folder
    starts the app again, so what it loaded once is loaded fresh.
@@ -317,20 +386,24 @@ with every rerun, so tabs are independent by design.
 - Scarlit listens on `127.0.0.1` only, so other computers cannot reach it.
 - It answers only requests addressed to `127.0.0.1` or `localhost`. That stops other websites from
   reaching it through a domain that points at your computer (DNS rebinding).
-- Reruns must be sent as JSON, which other websites cannot send to it without asking first.
+- Reruns must be sent as JSON, and uploads as `application/octet-stream`, which other websites
+  cannot send to it without asking first.
+- An upload is saved under a name Scarlit makes from its contents, inside the app's `.scarlit/uploads`
+  folder, so a file's name cannot place it anywhere else. Uploads over 20 MB are refused.
 - The page script sets text with `textContent`, never `innerHTML`, so app text cannot become markup.
 - Scarlit uses no TLS or cryptography: Blood's are not audited yet. It is a local development tool,
   not a production server.
 
 ## Status
 
-Scarlit 0.1 is early, and Blood itself is pre-release, so expect changes.
+Scarlit is early, and Blood itself is pre-release, so expect changes.
 
 - **Supported:** Blood 0.0.25, pinned in [workspace.blood](workspace.blood). CI runs `blood check` and
   `blood test` on Linux. Tested by hand on Windows 11. macOS should work but is untested.
 - **Rebuild time:** about 2 to 2.5 seconds from save to updated page on a laptop, almost all of it Blood's own build.
-- **Not yet:** multiple pages, file uploads, themes, chart types beyond line, bar and pie, and a ready-made `scarlit`
-  program to download (for now you build it once, as above).
+- **Not yet:** a progress bar that moves while one rerun is still working, and chat answers that
+  appear word by word. Both need the page to hear from the app in the middle of a rerun, and the
+  server answers one request at a time for now. Maps and camera input are not there either.
 
 ## Developing Scarlit
 
@@ -343,7 +416,7 @@ blood test      # run all tests
 |---|---|
 | [scarlit/](scarlit/) | The library apps use: inputs, outputs, tables and CSV, and the JSON sent to the page |
 | [cli/](cli/) | The `scarlit` command: the server, the page script, reruns and rebuilds |
-| [examples/](examples/) | `hello` (one slider), `gallery` (everything), `sales` (the CSV demo) |
+| [examples/](examples/) | `hello` (one slider), `gallery` (everything), `sales` (the CSV demo), `air` (a dashboard), `explorer` (pages and uploads), `chat` (a local language model) |
 
 [PLAN.md](PLAN.md) records the design and the decisions behind it.
 

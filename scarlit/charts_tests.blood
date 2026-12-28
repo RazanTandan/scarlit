@@ -107,7 +107,7 @@ test "a scatter chart with uneven lists or too many groups shows an error" {
     }
     let crowded = Ui.new(Input.empty())
     crowded.scatter_chart(xs, xs, groups: groups)
-    assert only_element(crowded).text.contains("9 groups")
+    assert only_element(crowded).text.contains("9 groups, but it shows at most 3")
 }
 
 test "a series chart is sent as JSON with its series" {

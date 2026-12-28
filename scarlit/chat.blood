@@ -1,0 +1,20 @@
+namespace scarlit
+
+// A chat: messages, and a box at the bottom of the page to write the next one.
+// Keep the conversation in the tab's state (`ui.state`), so it lasts between reruns.
+
+/// Shows one message of a chat, marked with who sent it: usually "user" or "assistant".
+/// The text is Markdown.
+pub fn Ui.chat_message(mut ui: Ui, role: str, text: str) {
+    ui.page.elements.push(Element { kind: .ChatMessage, label: role.clone(), text: text.clone() })
+}
+
+/// Shows a box fixed to the bottom of the page for writing a message, with `placeholder` in it
+/// until the reader types. Returns the message on the rerun its sending caused, and none otherwise.
+pub fn Ui.chat_input(mut ui: Ui, placeholder: str, settings: InputSettings = InputSettings {}) -> Option<str> {
+    let .Some(id) = claim_id(mut ui, "chat_input", placeholder, settings.key) else { return .None }
+    let sent = ui.input.clicked == id
+    let text = (tab_value(ui, id) ?? "").trim()
+    ui.page.elements.push(Element { kind: .ChatInput, id, label: placeholder.clone() })
+    if sent && !text.is_empty() { .Some(text) } else { .None }
+}

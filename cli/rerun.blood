@@ -1,7 +1,9 @@
 namespace scarlit.cli
 
-/// How long one rerun may take before the app is stopped.
-const RERUN_TIMEOUT_NS: u64 = 10_000_000_000
+/// How long one rerun may take before the app is stopped, unless `scarlit run --timeout` says otherwise.
+pub const DEFAULT_TIMEOUT_SECONDS: u64 = 10
+
+const NS_PER_SECOND: u64 = 1_000_000_000
 
 /// Runs the app once for one rerun. The answer is JSON text for the browser:
 /// the page, or `{"error": "..."}` when the app could not draw it.
@@ -22,14 +24,14 @@ priv struct Workers {
 /// The real one: runs the latest build as a child process in the app's folder `dir`, so a crash in app code
 /// ends only this rerun, never the server. The app stays running between reruns, and is started again
 /// when it is rebuilt or any file in its folder changes. If the latest build failed, answers with its error.
-pub layer Rerun.Child(move dir: str): Rerun needs { Builds, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+pub layer Rerun.Child(move dir: str, timeout_seconds: u64): Rerun needs { Builds, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
     let workers: std.sync.Shared<std.sync.Mutex<Workers>> = std.sync.Shared.new_mutex<Workers>(Workers {})
     defer stop_workers(move workers)
 
     fn rerun(input: scarlit.Input) -> str {
         match Builds.latest() {
             .Ready { exe } => {
-                let run = AppRun { exe, dir: dir.clone(), version: Builds.version() }
+                let run = AppRun { exe, dir: dir.clone(), version: Builds.version(), timeout_seconds }
                 std.sync.Shared.with_mutex(workers, { mut w => rerun_in_worker(mut w, run, input) })
             }
             .Failed { message } => error_json(message)
@@ -42,17 +44,18 @@ priv struct AppRun {
     exe: str
     dir: str
     version: u64
+    timeout_seconds: u64
 }
 
 /// One rerun in the running app, which is started first if needed.
 priv fn rerun_in_worker(mut w: Workers, run: AppRun, input: scarlit.Input) -> str needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } {
-    if w.one_shot == run.exe { return run_app(run.exe, run.dir, input) }
+    if w.one_shot == run.exe { return run_app(run.exe, run.dir, input, run.timeout_seconds) }
     let key = "${run.exe} ${run.version}"
     let child = worker_for(std.mem.take(mut w.child), w.started_for, key, run) catch {
-        std.sys.IoError { kind, .. } => return error_json(start_message(kind, run.exe))
+        std.sys.IoError { kind, .. } => return error_json(start_message(kind, run.exe, run.timeout_seconds))
     }
     w.started_for = key
-    match exchange(mut child, std.json.encode(input)) {
+    match exchange(mut child, std.json.encode(input), run.timeout_seconds * NS_PER_SECOND) {
         .Page { line } => {
             pass_on_output(mut child)
             keep_worker(mut w, move child)
@@ -60,13 +63,13 @@ priv fn rerun_in_worker(mut w: Workers, run: AppRun, input: scarlit.Input) -> st
         }
         .TimedOut => {
             child.abort()
-            error_json(start_message(.TimedOut, run.exe))
+            error_json(start_message(.TimedOut, run.exe, run.timeout_seconds))
         }
         .Ended => {
             let output = child.close() catch { std.sys.IoError { .. } => return error_json("The app stopped.") }
             if is_too_old(output) {
                 w.one_shot = run.exe.clone()
-                return run_app(run.exe, run.dir, input)
+                return run_app(run.exe, run.dir, input, run.timeout_seconds)
             }
             error_json(crash_message(output))
         }
@@ -110,7 +113,7 @@ priv fn stop_workers(move workers: std.sync.Shared<std.sync.Mutex<Workers>>) nee
 /// What came of sending one rerun to the running app.
 priv enum Reply {
     Page { line: str }
-    /// The app took longer than `RERUN_TIMEOUT_NS`.
+    /// The app took longer than the rerun timeout.
     TimedOut
     /// The app stopped: it crashed, or it was not a worker.
     Ended
@@ -118,9 +121,9 @@ priv enum Reply {
 
 /// Sends the rerun input as one line, and waits for the page: the first line that is JSON.
 /// Any other line the app printed goes to the terminal, so `println` debugging still works.
-priv fn exchange(mut child: std.sys.IoChild, input_json: str) -> Reply needs { std.sys.Clock, std.sys.Stdio } {
+priv fn exchange(mut child: std.sys.IoChild, input_json: str, timeout_ns: u64) -> Reply needs { std.sys.Clock, std.sys.Stdio } {
     child.write_all(std.bytes.of_str("$input_json\n")) catch { std.sys.IoError { .. } => return .Ended }
-    let deadline = std.sys.Clock.now() + RERUN_TIMEOUT_NS
+    let deadline = std.sys.Clock.now() + timeout_ns
     let got = std.bytes.Bytes.with_capacity(64 * 1024)
     while true {
         for line in scarlit.take_lines(mut got) {
@@ -156,14 +159,14 @@ pub fn is_too_old(output: std.sys.Output) -> bool {
 
 /// Runs the program `exe` once, in the folder `dir`, with this tab's input as its argument, and returns
 /// what it printed: the page as JSON. Running it in the app's folder lets the app read its files by relative path.
-pub fn run_app(exe: str, dir: str, input: scarlit.Input) -> str needs { std.sys.Process } {
+pub fn run_app(exe: str, dir: str, input: scarlit.Input, timeout_seconds: u64) -> str needs { std.sys.Process } {
     let cmd = std.sys.command(exe)
     cmd.args = [std.json.encode(input)]
     cmd.cwd = dir.clone()
-    cmd.timeout_ns = RERUN_TIMEOUT_NS
+    cmd.timeout_ns = timeout_seconds * NS_PER_SECOND
     let out = std.sys.Process.run(cmd) catch {
         std.sys.Nonzero { output } => return error_json(crash_message(output))
-        std.sys.IoError { kind, .. } => return error_json(start_message(kind, exe))
+        std.sys.IoError { kind, .. } => return error_json(start_message(kind, exe, timeout_seconds))
     }
     out.stdout
 }
@@ -196,9 +199,9 @@ pub fn crash_message(output: std.sys.Output) -> str {
 }
 
 /// What to show when the app could not be run at all.
-pub fn start_message(kind: std.sys.IoKind, exe: str) -> str {
+pub fn start_message(kind: std.sys.IoKind, exe: str, timeout_seconds: u64) -> str {
     if kind is .TimedOut {
-        "The app took longer than 10 seconds and was stopped."
+        "The app took longer than $timeout_seconds seconds and was stopped. If it needs longer, start it with: scarlit run <app> --timeout <seconds>"
     } else {
         "Could not start the app ($exe)."
     }

@@ -20,7 +20,7 @@ test "a failure with no error output says so" {
 }
 
 test "a timeout is explained" {
-    assert start_message(.TimedOut, "app.exe").contains("longer than 10 seconds")
+    assert start_message(.TimedOut, "app.exe", 10).contains("longer than 10 seconds")
 }
 
 test "error answers are JSON with the message escaped" {
@@ -29,7 +29,7 @@ test "error answers are JSON with the message escaped" {
 
 test "an app that cannot be started gives a readable error, not a crash" {
     provide { std.sys.Host } {
-        let answer = run_app("no-such-folder/no-such-app.exe", ".", scarlit.Input.empty())
+        let answer = run_app("no-such-folder/no-such-app.exe", ".", scarlit.Input.empty(), 10)
         assert answer.contains("Could not start the app")
     }
 }
@@ -42,7 +42,7 @@ priv layer Builds.Broken: Builds {
 }
 
 test "while the build is broken, a rerun shows the build error" {
-    provide { std.sys.Host, Builds.Broken, Rerun.Child(".") } {
+    provide { std.sys.Host, Builds.Broken, Rerun.Child(".", 10) } {
         assert Rerun.rerun(scarlit.Input.empty()) == error_json("The app did not build: x.blood:3:1")
     }
 }

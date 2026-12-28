@@ -94,6 +94,11 @@ pub enum Kind {
     DataTable
     Image
     Json
+    Navigation
+    FileUploader
+    Progress
+    ChatMessage
+    ChatInput
 }
 
 /// One thing drawn on the page. Each kind uses only some fields; the rest keep their defaults.
@@ -132,6 +137,11 @@ pub enum Kind {
 /// | DataTable          | columns, rows, height (most pixels before it scrolls)  |
 /// | Image              | text (an https link or a data: URL), label (caption), width (0: fit) |
 /// | Json               | text (JSON), collapsed                               |
+/// | Navigation         | id, choices (the pages), text (the page shown)       |
+/// | FileUploader       | id, label, choices (file types), text (the file's name), value (its size) |
+/// | Progress           | text, number (0 to 1)                                |
+/// | ChatMessage        | label (who: "user", "assistant", ...), text (Markdown) |
+/// | ChatInput          | id, label (the placeholder)                          |
 @derive(std.Json, Eq, Show)
 pub struct Element {
     pub kind: Kind

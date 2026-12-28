@@ -1,0 +1,32 @@
+namespace scarlit.cli
+
+test "an upload is named by its bytes and keeps a safe extension" {
+    let name = stored_name("My Sales.CSV", std.bytes.of_str("a,b\n").view_of())
+    assert name.len() == 20
+    assert name.ends_with(".csv")
+    assert stored_name("x.csv", std.bytes.of_str("a,b\n").view_of()) == name
+    assert stored_name("x.csv", std.bytes.of_str("a,c\n").view_of()) != name
+}
+
+test "an extension never carries a path or odd characters" {
+    assert safe_extension("photo.p/../ng") == ""
+    assert safe_extension("a.tar.GZ") == "gz"
+    assert safe_extension("notes") == ""
+    assert safe_extension("x.\u{e9}t\u{e9}") == "t"
+    assert safe_extension("x.abcdefghijklmnop") == "abcdefghij"
+}
+
+test "the hash is the standard FNV-1a" {
+    assert fnv_hex(std.bytes.of_str("").view_of()) == "cbf29ce484222325"
+    assert fnv_hex(std.bytes.of_str("a").view_of()) == "af63dc4c8601ec8c"
+}
+
+test "uploads are saved under the uploads folder" {
+    provide { std.sys.MemFs, Uploads.InFolder("app") } {
+        let path = Uploads.save("data.csv", std.bytes.of_str("1,2\n").view_of())?
+        assert path.starts_with(".scarlit/uploads/")
+        assert std.sys.Fs.read_text(std.path.join("app", path))? == "1,2\n"
+        clear_uploads("app")
+        assert !(std.sys.Fs.exists(std.path.join("app", path)) ?? true)
+    }
+}

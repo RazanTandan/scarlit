@@ -1,0 +1,67 @@
+namespace scarlit.cli
+
+// Files readers upload with `ui.file_uploader`. The page sends each file to `/upload`; Scarlit
+// saves it in the app's folder under `.scarlit/uploads`, and the app reads it from there.
+
+/// Where uploaded files are kept.
+pub service Uploads {
+    /// Saves an uploaded file, called `name` on the reader's computer, and returns where it was
+    /// saved, relative to the app's folder.
+    fn save(name: str, data: [u8]) -> str fails { std.sys.IoError }
+}
+
+/// The real one: saves uploads in the app's folder `dir`.
+pub layer Uploads.InFolder(move dir: str): Uploads needs { std.sys.Fs } {
+    fn save(name: str, data: [u8]) -> str fails { std.sys.IoError } {
+        let folder = std.path.join(dir, scarlit.UPLOADS_FOLDER)
+        std.sys.Fs.make_dir_all(folder)?
+        let stored = stored_name(name, data)
+        std.sys.Fs.write(std.path.join(folder, stored), data.to_vec())?
+        "${scarlit.UPLOADS_FOLDER}/$stored"
+    }
+}
+
+/// The name an upload is saved under: a hash of its bytes, so the same file is saved once and a
+/// name from the browser never becomes a path, then the original's extension, letters and digits only.
+pub fn stored_name(name: str, data: [u8]) -> str {
+    let ext = safe_extension(name)
+    if ext.is_empty() { fnv_hex(data) } else { "${fnv_hex(data)}.$ext" }
+}
+
+/// The extension of `name`, lowercase, with anything but ASCII letters and digits dropped, and at most 10 long.
+pub fn safe_extension(name: str) -> str {
+    let raw = (std.path.extension(name) ?? "").lower()
+    let kept: Vec<u8> = []
+    for b in std.bytes.of_str(raw) {
+        let letter = b >= 97 && b <= 122
+        let digit = b >= 48 && b <= 57
+        if kept.len() < 10 && (letter || digit) { kept.push(b) }
+    }
+    std.text.from_utf8_lossy(kept.view_of())
+}
+
+/// The 64-bit FNV-1a hash of `data`, as 16 hex digits. It names files; it is not for security.
+@overflow(wrap)
+pub fn fnv_hex(data: [u8]) -> str {
+    let hash: u64 = 14695981039346656037
+    for b in data {
+        hash = (hash ^ b.to_u64()) * 1099511628211
+    }
+    let digits: Vec<str> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+    let text: Vec<str> = []
+    for i in 0..16 {
+        let shift: u64 = (15 - i) * 4
+        let nibble = (hash >> shift) & 15
+        text.push(digits[nibble].clone())
+    }
+    std.text.join(text, "")
+}
+
+/// Deletes uploads left from an earlier run, so the folder only holds this run's.
+pub fn clear_uploads(dir: str) needs { std.sys.Fs } {
+    let folder = std.path.join(dir, scarlit.UPLOADS_FOLDER)
+    let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return }
+    for entry in entries {
+        std.sys.Fs.remove(std.path.join(folder, entry.name)) catch { std.sys.IoError { .. } => () }
+    }
+}
