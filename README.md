@@ -60,6 +60,7 @@ which needs LLVM and Visual Studio Build Tools with the Windows SDK.
 ```sh
 git clone https://github.com/RazanTandan/scarlit.git
 cd scarlit
+blood pkg fetch     # downloads the pinned packages, once
 blood run scarlit.cli.main -- run examples/sales
 ```
 

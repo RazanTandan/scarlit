@@ -28,6 +28,9 @@ jobs:
           blood --version
           clang --version | head -1
 
+      - name: Fetch the pinned packages
+        run: blood pkg fetch
+
       - name: blood check
         run: blood check
 
