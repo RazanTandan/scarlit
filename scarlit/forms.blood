@@ -1,0 +1,56 @@
+namespace scarlit
+
+// Forms hold back their inputs until the reader submits: changing an input inside a form
+// does not rerun the app. Clicking the form's submit button sends all its inputs at once.
+//
+//     let sent = ui.form { ui =>
+//         name = ui.text_input("Name")
+//         ui.form_submit_button("Save")
+//     }
+
+/// Draws `body` as a form, whose inputs are sent together when the reader clicks its
+/// `ui.form_submit_button`. Gives back what its last line gives, as other blocks do.
+/// A form needs a submit button inside it and cannot be inside another form.
+pub fn Ui.form<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
+    if ui.blocks.contains(.Form) {
+        return misplaced(mut ui, "ui.form cannot be inside another form.", body)
+    }
+    let (children, result) = collect(mut ui, .Form, body)
+    if !has_kind(children, .FormSubmit) {
+        ui.error("This ui.form has no ui.form_submit_button, so it could never be sent. Add one inside it.")
+        return result
+    }
+    ui.page.elements.push(Element { kind: .Form, children })
+    result
+}
+
+/// Shows the button that sends a form. Returns true only on the rerun that its click caused.
+/// It belongs inside a `ui.form`.
+pub fn Ui.form_submit_button(mut ui: Ui, label: str, settings: InputSettings = InputSettings {}) -> bool {
+    if !ui.blocks.contains(.Form) {
+        ui.error("ui.form_submit_button \"$label\" belongs inside a ui.form. Use ui.button outside forms.")
+        return false
+    }
+    let .Some(id) = claim_id(mut ui, "form_submit", label, settings.key) else { return false }
+    let clicked = ui.input.clicked == id
+    ui.page.elements.push(Element { kind: .FormSubmit, id, label: label.clone() })
+    clicked
+}
+
+/// Shows a button that saves `data` as a file named `file_name`, such as `report.csv`,
+/// on the reader's computer. Clicking it does not rerun the app.
+pub fn Ui.download_button(mut ui: Ui, label: str, data: str, file_name: str) {
+    if file_name.trim().is_empty() {
+        ui.error("The download button \"$label\" needs a file name, such as \"report.csv\".")
+        return
+    }
+    ui.page.elements.push(Element { kind: .DownloadButton, label: label.clone(), text: data.clone(), file_name: file_name.clone() })
+}
+
+/// True if `kind` is among `elements` or inside any of them.
+priv fn has_kind(elements: Vec<Element>, kind: Kind) -> bool {
+    for el in elements {
+        if el.kind == kind || has_kind(el.children, kind) { return true }
+    }
+    false
+}

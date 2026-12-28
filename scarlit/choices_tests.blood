@@ -1,0 +1,55 @@
+namespace scarlit
+
+test "a checkbox starts at its default and follows the tab" {
+    let first = Ui.new(Input.empty())
+    assert !first.checkbox("Show dots")
+    assert first.page().elements[0] == Element { kind: .Checkbox, id: "checkbox:Show dots", label: "Show dots" }
+    let ticked = Ui.new(Input.empty().with("checkbox:Show dots", "true"))
+    assert ticked.checkbox("Show dots")
+    assert ticked.page().elements[0].value == 1
+    assert run_with(Input.empty()) { ui => ui.checkbox("On", default: true) }
+}
+
+test "a toggle works like a checkbox but is its own kind" {
+    let ui = Ui.new(Input.empty().with("toggle:Dark", "true"))
+    assert ui.toggle("Dark")
+    assert ui.page().elements[0].kind == .Toggle
+    assert !run_with(Input.empty().with("toggle:Dark", "false")) { ui => ui.toggle("Dark", default: true) }
+}
+
+test "radio buttons start at the first choice and refuse choices not listed" {
+    assert run_with(Input.empty()) { ui => ui.radio("Size", ["S", "M", "L"]) } == "S"
+    assert run_with(Input.empty().with("radio:Size", "L")) { ui => ui.radio("Size", ["S", "M", "L"]) } == "L"
+    assert run_with(Input.empty().with("radio:Size", "XL")) { ui => ui.radio("Size", ["S", "M", "L"]) } == "S"
+}
+
+test "radio buttons with no choices show an error" {
+    let ui = Ui.new(Input.empty())
+    assert ui.radio("Size", []) == ""
+    assert ui.page().elements[0].kind == .Error
+}
+
+test "a multiselect starts empty or at its default" {
+    let choices: Vec<str> = ["Oslo", "Pune", "Lima"]
+    assert run_with(Input.empty()) { ui => ui.multiselect("Cities", choices) }.is_empty()
+    let ui = Ui.new(Input.empty())
+    let picked = ui.multiselect("Cities", choices, default: ["Lima", "Oslo", "Rome"])
+    assert picked == ["Oslo", "Lima"]
+    assert ui.page().elements[0].labels == ["Oslo", "Lima"]
+}
+
+test "a multiselect reads the tab's list and keeps only listed choices, in their order" {
+    let ui = Ui.new(Input.empty().with("multiselect:Cities", r#"["Lima","Rome","Oslo","Lima"]"#))
+    assert ui.multiselect("Cities", ["Oslo", "Pune", "Lima"]) == ["Oslo", "Lima"]
+}
+
+test "a multiselect ignores a value that is not a list" {
+    let ui = Ui.new(Input.empty().with("multiselect:Cities", "Oslo"))
+    assert ui.multiselect("Cities", ["Oslo"], default: ["Oslo"]) == ["Oslo"]
+}
+
+/// Runs `f` on a fresh `Ui` for `input` and gives back its result.
+priv fn run_with<T>(input: Input, f: (mut Ui) -> T) -> T {
+    let ui = Ui.new(input)
+    f(mut ui)
+}

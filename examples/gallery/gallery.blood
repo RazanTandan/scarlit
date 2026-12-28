@@ -44,6 +44,32 @@ layer App: scarlit.App {
             ui.tab("Notes") { ui => ui.text("Each tab keeps its contents; the one you pick stays picked.") }
         }
         ui.expander("More details") { ui => ui.text("Hidden until you open it.") }
+
+        ui.header("More inputs")
+        let posted = ui.checkbox("Send by post")
+        let wrapped = ui.toggle("Gift wrap")
+        let size = ui.radio("Box size", ["Small", "Medium", "Large"])
+        let flavours = ui.multiselect("Flavours", ["Mint", "Lemon", "Cocoa", "Ginger"], default: ["Mint"])
+        let note = ui.text_area("Note for the card")
+        let discount = ui.decimal_slider("Discount", 0.0, 0.5, step: 0.05)
+        let (from, to) = ui.range_slider("Months to show", 1, 12)
+        let day = ui.date_input("Delivery day")
+        ui.text(order_words(size, flavours, posted, wrapped, discount, from, to, day))
+        if !note.is_empty() {
+            ui.caption("Card: $note")
+        }
+
+        ui.header("A form")
+        let email = ""
+        let signed_up = ui.form { ui =>
+            ui.caption("Nothing reruns while you type here, until you click Sign up.")
+            email = ui.text_input("Email")
+            ui.form_submit_button("Sign up")
+        }
+        if signed_up {
+            ui.success("Signed up $email.")
+        }
+        ui.download_button("Download the table as CSV", sales_csv(sales, price), "sales.csv")
         ui.sidebar { ui =>
             ui.header("Sidebar")
             ui.text("Put filters here with ui.sidebar { ui => ... }.")
@@ -83,6 +109,25 @@ priv fn sales_table(sales: Vec<i64>, price: f64) -> scarlit.Table {
         rows.push([names[i].clone(), "${sales[i]}", "${sales[i].to_f64() * price}"])
     }
     scarlit.Table { columns: ["Month", "Boxes", "Worth"], rows }
+}
+
+/// One sentence about the order the "More inputs" section describes.
+priv fn order_words(size: str, flavours: Vec<str>, posted: bool, wrapped: bool, discount: f64, from: i64, to: i64, day: str) -> str {
+    let picked = if flavours.is_empty() { "no flavours" } else { std.text.join(flavours, ", ") }
+    let how = if posted { "sent by post" } else { "collected" }
+    let wrap = if wrapped { ", gift wrapped" } else { "" }
+    let off = (discount * 100.0 + 0.5).to_i64()
+    "A $size box of $picked, $how$wrap, $off% off, for months $from to $to, on $day."
+}
+
+/// The sales table as CSV, for the download button.
+priv fn sales_csv(sales: Vec<i64>, price: f64) -> str {
+    let table = sales_table(sales, price)
+    let text = "${std.text.join(table.columns, ",")}\n"
+    for row in table.rows {
+        text.push("${std.text.join(row, ",")}\n")
+    }
+    text
 }
 
 /// The names of the first `count` months.
@@ -133,7 +178,7 @@ test "the gallery shows every kind of input and output" {
         for el in page.elements {
             kinds.push(el.kind)
         }
-        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar]
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar, .Checkbox, .Toggle, .Radio, .Multiselect, .TextArea, .DecimalSlider, .RangeSlider, .DateInput, .Form, .DownloadButton]
         for kind in expected {
             assert kinds.contains(kind)
         }
@@ -172,5 +217,36 @@ test "the pie chart adds the months up by quarter" {
         assert pie.kind == .PieChart
         assert pie.labels == ["Q1", "Q2"]
         assert pie.values == [42.0, 22.0]
+    }
+}
+
+test "the more inputs section describes the order they pick" {
+    provide { App } {
+        let input = scarlit.Input.empty()
+            .on("2026-12-29")
+            .with("checkbox:Send by post", "true")
+            .with("radio:Box size", "Large")
+            .with("multiselect:Flavours", r#"["Cocoa","Mint"]"#)
+            .with("decimal_slider:Discount", "0.15")
+            .with("range_slider:Months to show", "3,6")
+        let found = false
+        for el in scarlit.draw_page(input).elements {
+            if el.text == "A Large box of Mint, Cocoa, sent by post, 15% off, for months 3 to 6, on 2026-12-29." { found = true }
+        }
+        assert found
+    }
+}
+
+test "the form says who signed up only when it is sent" {
+    provide { App } {
+        let typed = scarlit.Input.empty().with("text_input:Email", "ada@example.com")
+        let before = scarlit.draw_page(typed.clone())
+        let after = scarlit.draw_page(typed.clicking("form_submit:Sign up"))
+        assert after.elements.len() == before.elements.len() + 1
+        let success: Vec<str> = []
+        for el in after.elements {
+            if el.kind == .Success && el.text.starts_with("Signed up") { success.push(el.text.clone()) }
+        }
+        assert success == ["Signed up ada@example.com."]
     }
 }

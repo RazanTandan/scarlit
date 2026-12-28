@@ -4,12 +4,15 @@ namespace scarlit
 // and `Page` comes back. Both travel as JSON.
 
 /// What the browser sends for one rerun: the current value of every input in its tab, by input ID,
-/// and the button whose click caused this rerun, if any.
+/// the button whose click caused this rerun, if any, and the reader's date, which date inputs start at.
 @derive(std.Json, Eq, Show)
 pub struct Input {
     pub values: Map<str, str>
     @std.Json(omit_empty)
     pub clicked: str = ""
+    /// Today in the reader's time zone, as `YYYY-MM-DD`.
+    @std.Json(omit_empty)
+    pub today: str = ""
 }
 
 /// An `Input` with no values: what a tab sends the first time it loads.
@@ -26,6 +29,12 @@ pub fn Input.with(move input: Input, id: str, value: str) -> Input {
 /// The same input, as if the button with this ID had just been clicked. Handy in tests.
 pub fn Input.clicking(move input: Input, id: str) -> Input {
     input.clicked = id.clone()
+    input
+}
+
+/// The same input, sent on `day` (`YYYY-MM-DD`). Handy in tests.
+pub fn Input.on(move input: Input, day: str) -> Input {
+    input.today = day.clone()
     input
 }
 
@@ -60,6 +69,17 @@ pub enum Kind {
     Tabs
     Tab
     Expander
+    Checkbox
+    Toggle
+    Radio
+    Multiselect
+    TextArea
+    DecimalSlider
+    RangeSlider
+    DateInput
+    Form
+    FormSubmit
+    DownloadButton
 }
 
 /// One thing drawn on the page. Each kind uses only some fields; the rest keep their defaults.
@@ -83,6 +103,16 @@ pub enum Kind {
 /// | Sidebar, Columns   | children                                             |
 /// | Column, Tabs       | children                                             |
 /// | Tab, Expander      | label, children                                      |
+/// | Checkbox, Toggle   | id, label, value (1 when ticked)                     |
+/// | Radio              | id, label, choices, text (the chosen one)            |
+/// | Multiselect        | id, label, choices, labels (the chosen ones)         |
+/// | TextArea           | id, label, text                                      |
+/// | DecimalSlider      | id, label, number, values ([min, max, step])         |
+/// | RangeSlider        | id, label, min, max, values ([low, high])            |
+/// | DateInput          | id, label, text (the date), low, high (the bounds)   |
+/// | Form               | children                                             |
+/// | FormSubmit         | id, label                                            |
+/// | DownloadButton     | label, text (the file), file_name                    |
 @derive(std.Json, Eq, Show)
 pub struct Element {
     pub kind: Kind
@@ -114,6 +144,14 @@ pub struct Element {
     /// For a block: what was drawn inside it, in order.
     @std.Json(omit_empty)
     pub children: Vec<Element> = []
+    /// For a date input: the earliest and latest dates it allows, or "" for no limit.
+    @std.Json(omit_empty)
+    pub low: str = ""
+    @std.Json(omit_empty)
+    pub high: str = ""
+    /// For a download button: the name the file is saved as.
+    @std.Json(omit_empty)
+    pub file_name: str = ""
 }
 
 /// What the app sends back: every element of the page, from top to bottom.

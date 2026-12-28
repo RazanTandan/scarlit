@@ -145,3 +145,56 @@ test "inputs of different types may share a label" {
     assert ui.page().elements.len() == 2
     assert ui.page().elements[1].kind == .NumberInput
 }
+
+test "a text area returns what the tab typed, or its default" {
+    assert run_with(Input.empty()) { ui => ui.text_area("Notes", default: "none") } == "none"
+    let ui = Ui.new(Input.empty().with("text_area:Notes", "line one\nline two"))
+    assert ui.text_area("Notes") == "line one\nline two"
+    assert ui.page().elements[0].kind == .TextArea
+}
+
+test "a decimal slider starts at its min, keeps inside its range and sends its step" {
+    let ui = Ui.new(Input.empty())
+    assert ui.decimal_slider("Rate", 0.5, 2.0) == 0.5
+    assert ui.page().elements[0].values == [0.5, 2.0, 0.1]
+    assert run_with(Input.empty().with("decimal_slider:Rate", "1.25")) { ui => ui.decimal_slider("Rate", 0.5, 2.0, step: 0.25) } == 1.25
+    assert run_with(Input.empty().with("decimal_slider:Rate", "9")) { ui => ui.decimal_slider("Rate", 0.5, 2.0) } == 2.0
+}
+
+test "a decimal slider refuses a step of 0" {
+    let ui = Ui.new(Input.empty())
+    ui.decimal_slider("Rate", 0.0, 1.0, step: 0.0)
+    assert ui.page().elements[0].text == "The slider \"Rate\" needs a step above 0."
+}
+
+test "a range slider starts at its whole range" {
+    let ui = Ui.new(Input.empty())
+    assert ui.range_slider("Years", 2022, 2026) == (2022, 2026)
+    assert ui.page().elements[0].values == [2022.0, 2026.0]
+}
+
+test "a range slider reads low,high, keeps inside its range and puts low first" {
+    assert run_with(Input.empty().with("range_slider:Years", "2023,2025")) { ui => ui.range_slider("Years", 2022, 2026) } == (2023, 2025)
+    assert run_with(Input.empty().with("range_slider:Years", "2025, 2023")) { ui => ui.range_slider("Years", 2022, 2026) } == (2023, 2025)
+    assert run_with(Input.empty().with("range_slider:Years", "1990,3000")) { ui => ui.range_slider("Years", 2022, 2026) } == (2022, 2026)
+    assert run_with(Input.empty().with("range_slider:Years", "soon")) { ui => ui.range_slider("Years", 2022, 2026) } == (2022, 2026)
+}
+
+test "a date input starts at today, or at its default" {
+    assert run_with(Input.empty().on("2026-12-29")) { ui => ui.date_input("Day") } == "2026-12-29"
+    assert run_with(Input.empty().on("2026-12-29")) { ui => ui.date_input("Day", default: "2024-02-29") } == "2024-02-29"
+}
+
+test "a date input reads the tab's date and keeps it within its limits" {
+    let ui = Ui.new(Input.empty().with("date_input:Day", "2025-06-01"))
+    assert ui.date_input("Day", min: "2025-01-01", max: "2025-12-31") == "2025-06-01"
+    assert ui.page().elements[0] == Element { kind: .DateInput, id: "date_input:Day", label: "Day", text: "2025-06-01", low: "2025-01-01", high: "2025-12-31" }
+    assert run_with(Input.empty().with("date_input:Day", "2030-01-01")) { ui => ui.date_input("Day", max: "2025-12-31") } == "2025-12-31"
+    assert run_with(Input.empty().with("date_input:Day", "tomorrow").on("2026-12-29")) { ui => ui.date_input("Day") } == "2026-12-29"
+}
+
+test "a date input refuses a default that is not a date" {
+    let ui = Ui.new(Input.empty())
+    ui.date_input("Day", default: "29/12/2026")
+    assert ui.page().elements[0].text.starts_with("The date input \"Day\" was given \"29/12/2026\", which is not a date.")
+}

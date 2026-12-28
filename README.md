@@ -92,6 +92,16 @@ Press Ctrl+C in the terminal to stop.
 | `ui.slider("Months", 1, 12)` | `i64`, starting at the minimum |
 | `ui.dropdown("Region", ["North", "South"])` | `str`, starting at the first choice |
 | `ui.button("Save")` | `bool`: `true` only on the rerun its click caused |
+| `ui.checkbox("Show dots")`, `ui.toggle("Dark")` | `bool`, starting at `default:` (false) |
+| `ui.radio("Size", ["S", "M", "L"])` | `str`, starting at the first choice |
+| `ui.multiselect("Cities", cities, default: ["Oslo"])` | `Vec<str>` in the order of the choices, starting at `default:` (none) |
+| `ui.text_area("Notes")` | `str`, for several lines |
+| `ui.decimal_slider("Rate", 0.0, 1.0, step: 0.05)` | `f64`, starting at the minimum |
+| `ui.range_slider("Years", 2022, 2026)` | `(i64, i64)`: the low and high ends, starting at the whole range |
+| `ui.date_input("Day", min: "2025-01-01")` | `str` as `YYYY-MM-DD`, starting at `default:` or today |
+| `ui.download_button("Download", data, "report.csv")` | Nothing: saves `data` as a file, without a rerun |
+
+Every input takes `key:` too, to tell apart two inputs with the same label.
 
 | Outputs | Shows |
 |---|---|
@@ -149,6 +159,7 @@ ui.expander("Show the table") { ui => ui.table(rows) }
 | `ui.columns { ui => ui.column { ... } ui.column { ... } }` | Columns side by side, sharing the width equally |
 | `ui.tabs { ui => ui.tab("Name") { ... } }` | One tab shown at a time. The reader's choice stays when the page reruns |
 | `ui.expander("Label") { ui => ... }` | A box the reader opens and closes. It starts closed |
+| `ui.form { ui => ... ui.form_submit_button("Send") }` | Inputs inside wait: nothing reruns until the reader clicks the submit button, which returns `true` on that rerun |
 
 A block cannot pass a failure out with `?`. Load your data before the blocks, as
 [examples/air](examples/air/air.blood) does, or catch the failure inside the block.

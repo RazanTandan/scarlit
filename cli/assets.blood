@@ -58,13 +58,46 @@ pub fn page_html() -> str {
   .sc-el p { margin: 0; white-space: pre-wrap; }
   .sc-el label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
   .sc-el input[type=range] { width: 100%; }
-  .sc-el input[type=text], .sc-el input[type=number], .sc-el select {
+  .sc-el input[type=text], .sc-el input[type=number], .sc-el input[type=date], .sc-el select, .sc-el textarea {
     width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
     border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
   .sc-el button { font: inherit; padding: 0.4rem 1rem; border: 1px solid #d0d7de; border-radius: 6px;
                   background: #f6f8fa; cursor: pointer; }
   .sc-el button:hover { background: #eaeef2; }
   .sc-value { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .sc-el input, .sc-el select { accent-color: #c92a2a; }
+  .sc-el textarea { resize: vertical; }
+  .sc-el button.sc-primary { background: #c92a2a; border-color: #c92a2a; color: #fff; }
+  .sc-el button.sc-primary:hover { background: #a51d1d; }
+  .sc-el label.sc-check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; margin: 0; cursor: pointer; }
+  .sc-check input { margin: 0; width: 1rem; height: 1rem; }
+  .sc-toggle input { appearance: none; -webkit-appearance: none; width: 2.25rem; height: 1.25rem; border-radius: 999px;
+                     background: #d0d7de; position: relative; cursor: pointer; transition: background 0.15s; }
+  .sc-toggle input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 1rem; height: 1rem;
+                             border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .sc-toggle input:checked { background: #c92a2a; }
+  .sc-toggle input:checked::before { transform: translateX(1rem); }
+  .sc-radio { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .sc-radio legend { font-weight: 600; padding: 0; margin-bottom: 0.25rem; }
+  .sc-options { display: flex; flex-direction: column; gap: 0.25rem; }
+  .sc-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.4rem; }
+  .sc-chips:empty { display: none; }
+  .sc-chip { display: inline-flex; align-items: center; background: #ffebe9; color: #82071e; border-radius: 999px;
+             padding: 0.1rem 0.2rem 0.1rem 0.7rem; font-size: 0.9rem; }
+  .sc-el .sc-chip button { border: 0; background: none; padding: 0 0.35rem; font-size: 1rem; line-height: 1; color: inherit; }
+  .sc-label { font-weight: 600; margin-bottom: 0.25rem; }
+  .sc-range { position: relative; height: 1.5rem; }
+  .sc-range::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px;
+                      background: #d0d7de; border-radius: 2px; }
+  .sc-range input { position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; background: none;
+                    pointer-events: none; appearance: none; -webkit-appearance: none; }
+  .sc-range input::-webkit-slider-runnable-track { background: none; }
+  .sc-range input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 16px; height: 16px;
+                                          border-radius: 50%; background: #c92a2a; border: 2px solid #fff; box-shadow: 0 0 0 1px #c92a2a; cursor: pointer; }
+  .sc-range input::-moz-range-track { background: none; }
+  .sc-range input::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%;
+                                      background: #c92a2a; border: 2px solid #fff; box-shadow: 0 0 0 1px #c92a2a; cursor: pointer; }
+  .sc-form { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; }
   .sc-error { background: #ffebe9; border: 1px solid #ffcecb; color: #82071e; border-radius: 6px;
               padding: 0.75rem 1rem; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.9rem; }
   .sc-table { overflow-x: auto; }
@@ -118,7 +151,7 @@ pub fn page_html() -> str {
   function rerun() {
     if (busy) { again = true; return; }
     busy = true;
-    var body = { values: values };
+    var body = { values: values, today: today() };
     if (clicked) { body.clicked = clicked; clicked = ""; }
     fetch("/rerun", {
       method: "POST",
@@ -196,7 +229,18 @@ pub fn page_html() -> str {
     Column: { make: addClass("sc-column"), update: drawChildren },
     Tabs: { make: makeTabs, update: updateTabs },
     Tab: { make: addClass("sc-tab"), update: updateTab },
-    Expander: { make: makeExpander, update: updateExpander }
+    Expander: { make: makeExpander, update: updateExpander },
+    Checkbox: { make: onOff(""), update: updateOnOff },
+    Toggle: { make: onOff("sc-toggle"), update: updateOnOff },
+    Radio: { make: makeRadio, update: updateRadio },
+    Multiselect: { make: makeMultiselect, update: updateMultiselect },
+    TextArea: { make: makeTextArea, update: updateTextArea },
+    DecimalSlider: { make: makeSlider, update: updateDecimalSlider },
+    RangeSlider: { make: makeRangeSlider, update: updateRangeSlider },
+    DateInput: { make: makeDateInput, update: updateDateInput },
+    Form: { make: addClass("sc-form"), update: drawChildren },
+    FormSubmit: { make: child("button"), update: updateFormSubmit },
+    DownloadButton: { make: child("button"), update: updateDownloadButton }
   };
   var unknown = { make: child("p"), update: function (node, el) {
     node.firstChild.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
@@ -609,16 +653,41 @@ pub fn page_html() -> str {
 
   function inUse(control) { return document.activeElement === control; }
 
+  // True while the page should leave a control as the reader set it: they are using it, or it is
+  // in a form and its new value waits for the form to be submitted.
+  function keep(node, el, control) { return inUse(control) || held(node, el.id); }
+
+  // Sends an input's new value and reruns, or, inside a form, holds the value until the form is submitted.
+  function send(node, id, value) {
+    var form = node.closest(".sc-form");
+    if (!form) { values[id] = value; rerun(); return; }
+    form.scHeld = form.scHeld || {};
+    form.scHeld[id] = value;
+  }
+
+  function held(node, id) {
+    var form = node.closest(".sc-form");
+    return Boolean(form && form.scHeld && Object.prototype.hasOwnProperty.call(form.scHeld, id));
+  }
+
+  // Today in the reader's time zone, as YYYY-MM-DD, for date inputs.
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + "-" + twoDigits(d.getMonth() + 1) + "-" + twoDigits(d.getDate());
+  }
+
+  function twoDigits(n) { return (n < 10 ? "0" : "") + n; }
+
   function makeTextInput(node, el) {
     var input = labelled(node, el, "input");
     input.type = "text";
-    input.addEventListener("input", function () { values[el.id] = input.value; rerun(); });
+    input.addEventListener("input", function () { send(node, el.id, input.value); });
   }
 
   function updateTextInput(node, el) {
     showLabel(node, el);
     var input = node.querySelector("input");
-    if (!inUse(input)) { input.value = el.text || ""; }
+    if (!keep(node, el, input)) { input.value = el.text || ""; }
   }
 
   // Sends a number when it is complete (Enter, leaving the box, or the arrows), not on every keystroke.
@@ -627,16 +696,14 @@ pub fn page_html() -> str {
     input.type = "number";
     input.step = "any";
     input.addEventListener("change", function () {
-      if (input.value === "") { return; }
-      values[el.id] = input.value;
-      rerun();
+      if (input.value !== "") { send(node, el.id, input.value); }
     });
   }
 
   function updateNumberInput(node, el) {
     showLabel(node, el);
     var input = node.querySelector("input");
-    if (!inUse(input)) { input.value = String(el.number); }
+    if (!keep(node, el, input)) { input.value = String(el.number); }
   }
 
   function makeSlider(node, el) {
@@ -647,8 +714,7 @@ pub fn page_html() -> str {
     input.type = "range";
     input.addEventListener("input", function () {
       shown.textContent = " " + input.value;
-      values[el.id] = input.value;
-      rerun();
+      send(node, el.id, input.value);
     });
   }
 
@@ -657,13 +723,13 @@ pub fn page_html() -> str {
     var input = node.querySelector("input");
     input.min = el.min;
     input.max = el.max;
-    if (!inUse(input)) { input.value = el.value; }
+    if (!keep(node, el, input)) { input.value = el.value; }
     node.querySelector(".sc-value").textContent = " " + input.value;
   }
 
   function makeDropdown(node, el) {
     var select = labelled(node, el, "select");
-    select.addEventListener("change", function () { values[el.id] = select.value; rerun(); });
+    select.addEventListener("change", function () { send(node, el.id, select.value); });
   }
 
   // Rebuilds the choices only when they change, then shows the app's chosen one.
@@ -683,7 +749,7 @@ pub fn page_html() -> str {
       });
       select.setAttribute("data-choices", listed);
     }
-    if (rebuilt || !inUse(select)) { select.value = el.text || ""; }
+    if (rebuilt || !keep(node, el, select)) { select.value = el.text || ""; }
   }
 
   // A click reruns the app once with this button's ID as `clicked`.
@@ -692,6 +758,253 @@ pub fn page_html() -> str {
     button.type = "button";
     button.textContent = el.label || "";
     button.onclick = function () { clicked = el.id; rerun(); };
+  }
+
+  // A tick box or a switch: one control inside its label. Sends "true" or "false".
+  function onOff(className) {
+    return function (node, el) {
+      var label = document.createElement("label");
+      var box = document.createElement("input");
+      var name = document.createElement("span");
+      label.className = "sc-check " + className;
+      box.type = "checkbox";
+      name.className = "sc-name";
+      label.appendChild(box);
+      label.appendChild(name);
+      node.appendChild(label);
+      box.addEventListener("change", function () { send(node, el.id, String(box.checked)); });
+    };
+  }
+
+  function updateOnOff(node, el) {
+    showLabel(node, el);
+    var box = node.querySelector("input");
+    if (!keep(node, el, box)) { box.checked = el.value === 1; }
+  }
+
+  function makeRadio(node) {
+    var group = document.createElement("fieldset");
+    var legend = document.createElement("legend");
+    var options = document.createElement("div");
+    group.className = "sc-radio";
+    legend.className = "sc-name";
+    options.className = "sc-options";
+    group.appendChild(legend);
+    group.appendChild(options);
+    node.appendChild(group);
+  }
+
+  // Rebuilds the round buttons only when the choices change, then marks the app's chosen one.
+  function updateRadio(node, el) {
+    showLabel(node, el);
+    var options = node.querySelector(".sc-options");
+    var choices = el.choices || [];
+    var listed = JSON.stringify(choices);
+    if (options.getAttribute("data-choices") !== listed) {
+      options.replaceChildren();
+      choices.forEach(function (choice) {
+        var label = document.createElement("label");
+        var button = document.createElement("input");
+        label.className = "sc-check";
+        button.type = "radio";
+        button.name = "sc-" + el.id;
+        button.value = choice;
+        button.addEventListener("change", function () { send(node, el.id, choice); });
+        label.appendChild(button);
+        label.appendChild(document.createTextNode(choice));
+        options.appendChild(label);
+      });
+      options.setAttribute("data-choices", listed);
+    }
+    if (!held(node, el.id)) {
+      Array.prototype.forEach.call(options.querySelectorAll("input"), function (button) {
+        button.checked = button.value === el.text;
+      });
+    }
+  }
+
+  // The picked choices show as chips, each with a button that removes it; a dropdown adds one.
+  // The list is sent as JSON, in the order of the choices.
+  function makeMultiselect(node, el) {
+    var select = labelled(node, el, "select");
+    var chips = document.createElement("div");
+    chips.className = "sc-chips";
+    node.insertBefore(chips, select);
+    node.scId = el.id;
+    select.addEventListener("change", function () {
+      if (select.value !== "") { pickMany(node, node.scPicked.concat([select.value])); }
+    });
+  }
+
+  function updateMultiselect(node, el) {
+    showLabel(node, el);
+    node.scChoices = el.choices || [];
+    if (!held(node, el.id)) { node.scPicked = el.labels || []; }
+    drawMultiselect(node);
+  }
+
+  function pickMany(node, picked) {
+    node.scPicked = node.scChoices.filter(function (choice) { return picked.indexOf(choice) >= 0; });
+    send(node, node.scId, JSON.stringify(node.scPicked));
+    drawMultiselect(node);
+  }
+
+  function drawMultiselect(node) {
+    var chips = node.querySelector(".sc-chips");
+    var select = node.querySelector("select");
+    chips.replaceChildren();
+    node.scPicked.forEach(function (choice) {
+      var chip = document.createElement("span");
+      var remove = document.createElement("button");
+      chip.className = "sc-chip";
+      chip.appendChild(document.createTextNode(choice));
+      remove.type = "button";
+      remove.textContent = "\u00d7";
+      remove.setAttribute("aria-label", "Remove " + choice);
+      remove.onclick = function () {
+        pickMany(node, node.scPicked.filter(function (c) { return c !== choice; }));
+      };
+      chip.appendChild(remove);
+      chips.appendChild(chip);
+    });
+    select.replaceChildren();
+    var prompt = document.createElement("option");
+    prompt.value = "";
+    prompt.textContent = node.scPicked.length === node.scChoices.length ? "All picked" : "Add...";
+    select.appendChild(prompt);
+    node.scChoices.forEach(function (choice) {
+      if (node.scPicked.indexOf(choice) >= 0) { return; }
+      var option = document.createElement("option");
+      option.value = choice;
+      option.textContent = choice;
+      select.appendChild(option);
+    });
+    select.value = "";
+  }
+
+  function makeTextArea(node, el) {
+    var area = labelled(node, el, "textarea");
+    area.rows = 4;
+    area.addEventListener("input", function () { send(node, el.id, area.value); });
+  }
+
+  function updateTextArea(node, el) {
+    showLabel(node, el);
+    var area = node.querySelector("textarea");
+    if (!keep(node, el, area)) { area.value = el.text || ""; }
+  }
+
+  // A decimal slider is a slider whose min, max and step come in `values`.
+  function updateDecimalSlider(node, el) {
+    showLabel(node, el);
+    var input = node.querySelector("input");
+    var range = el.values || [0, 1, 0.1];
+    input.min = range[0];
+    input.max = range[1];
+    input.step = range[2];
+    if (!keep(node, el, input)) { input.value = el.number; }
+    node.querySelector(".sc-value").textContent = " " + input.value;
+  }
+
+  // Two sliders on one track: the low end and the high end. Sends "low,high", low first.
+  function makeRangeSlider(node, el) {
+    var label = document.createElement("div");
+    var name = document.createElement("span");
+    var shown = document.createElement("span");
+    var track = document.createElement("div");
+    label.className = "sc-label";
+    name.className = "sc-name";
+    shown.className = "sc-value";
+    track.className = "sc-range";
+    label.appendChild(name);
+    label.appendChild(shown);
+    node.appendChild(label);
+    node.appendChild(track);
+    ["Low end", "High end"].forEach(function (end) {
+      var input = document.createElement("input");
+      input.type = "range";
+      input.setAttribute("aria-label", end);
+      input.addEventListener("input", function () {
+        var ends = rangeEnds(track);
+        shown.textContent = " " + ends[0] + " \u2013 " + ends[1];
+        send(node, el.id, ends[0] + "," + ends[1]);
+      });
+      track.appendChild(input);
+    });
+  }
+
+  function rangeEnds(track) {
+    var a = Number(track.children[0].value), b = Number(track.children[1].value);
+    return [Math.min(a, b), Math.max(a, b)];
+  }
+
+  function updateRangeSlider(node, el) {
+    showLabel(node, el);
+    var track = node.querySelector(".sc-range");
+    var ends = el.values || [el.min, el.max];
+    Array.prototype.forEach.call(track.children, function (input, i) {
+      input.min = el.min;
+      input.max = el.max;
+      if (!keep(node, el, input)) { input.value = ends[i]; }
+    });
+    var shownEnds = rangeEnds(track);
+    node.querySelector(".sc-value").textContent = " " + shownEnds[0] + " \u2013 " + shownEnds[1];
+  }
+
+  function makeDateInput(node, el) {
+    var input = labelled(node, el, "input");
+    input.type = "date";
+    input.addEventListener("change", function () {
+      if (input.value !== "") { send(node, el.id, input.value); }
+    });
+  }
+
+  function updateDateInput(node, el) {
+    showLabel(node, el);
+    var input = node.querySelector("input");
+    input.min = el.low || "";
+    input.max = el.high || "";
+    if (!keep(node, el, input)) { input.value = el.text || ""; }
+  }
+
+  // Submitting a form sends every value its inputs held back, then reruns once with this button as `clicked`.
+  function updateFormSubmit(node, el) {
+    var button = node.firstChild;
+    button.type = "button";
+    button.className = "sc-primary";
+    button.textContent = el.label || "";
+    button.onclick = function () {
+      var form = node.closest(".sc-form");
+      if (form && form.scHeld) {
+        Object.keys(form.scHeld).forEach(function (id) { values[id] = form.scHeld[id]; });
+        form.scHeld = {};
+      }
+      clicked = el.id;
+      rerun();
+    };
+  }
+
+  // Saves the element's text as a file, made in the page: no request goes to the server.
+  function updateDownloadButton(node, el) {
+    var button = node.firstChild;
+    button.type = "button";
+    button.textContent = el.label || "";
+    button.onclick = function () {
+      var url = URL.createObjectURL(new Blob([el.text || ""], { type: fileType(el.file_name || "") }));
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = el.file_name || "download";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    };
+  }
+
+  function fileType(name) {
+    var types = { csv: "text/csv", json: "application/json", txt: "text/plain", md: "text/markdown", html: "text/plain" };
+    var type = types[name.split(".").pop().toLowerCase()];
+    return type ? type + ";charset=utf-8" : "application/octet-stream";
   }
 
   // Asks the server four times a second whether the app changed: its code was saved and rebuilt,

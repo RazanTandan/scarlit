@@ -1,0 +1,72 @@
+namespace scarlit
+
+test "a form holds its inputs and its submit button" {
+    let ui = Ui.new(Input.empty())
+    let name = ""
+    let sent = ui.form { ui =>
+        name = ui.text_input("Name", default: "Ada")
+        ui.form_submit_button("Save")
+    }
+    assert !sent
+    assert name == "Ada"
+    let form = ui.page().elements[0]
+    assert form.kind == .Form
+    assert form.children[1] == Element { kind: .FormSubmit, id: "form_submit:Save", label: "Save" }
+}
+
+test "the submit button is true on the rerun its click caused" {
+    let ui = Ui.new(Input.empty().with("text_input:Name", "Grace").clicking("form_submit:Save"))
+    let name = ""
+    let sent = ui.form { ui =>
+        name = ui.text_input("Name")
+        ui.form_submit_button("Save")
+    }
+    assert sent
+    assert name == "Grace"
+}
+
+test "a form without a submit button is an error" {
+    let ui = Ui.new(Input.empty())
+    ui.form { ui => ui.text_input("Name") }
+    assert ui.page().elements[0].text.starts_with("This ui.form has no ui.form_submit_button")
+}
+
+test "a submit button outside a form is an error" {
+    let ui = Ui.new(Input.empty())
+    assert !ui.form_submit_button("Save")
+    assert ui.page().elements[0].text.starts_with("ui.form_submit_button \"Save\" belongs inside a ui.form.")
+}
+
+test "a submit button may sit in columns inside the form" {
+    let ui = Ui.new(Input.empty())
+    ui.form { ui =>
+        ui.columns { ui => ui.column { ui => ui.form_submit_button("Go") } }
+    }
+    assert ui.page().elements[0].kind == .Form
+}
+
+test "forms cannot nest" {
+    let ui = Ui.new(Input.empty())
+    ui.form { ui =>
+        ui.form { ui => ui.form_submit_button("Inner") }
+        ui.form_submit_button("Outer")
+    }
+    assert ui.page().elements[0].children[0].text == "ui.form cannot be inside another form."
+}
+
+test "a download button carries its file and name" {
+    let ui = Ui.new(Input.empty())
+    ui.download_button("Download CSV", "a,b\n1,2\n", "data.csv")
+    assert ui.page().elements[0] == Element { kind: .DownloadButton, label: "Download CSV", text: "a,b\n1,2\n", file_name: "data.csv" }
+}
+
+test "a download button needs a file name" {
+    let ui = Ui.new(Input.empty())
+    ui.download_button("Download", "x", " ")
+    assert ui.page().elements[0].kind == .Error
+}
+
+test "the browser's date reaches the app" {
+    let input = std.json.decode<Input>(r#"{"values": {}, "today": "2026-12-29"}"#)?
+    assert input == Input.empty().on("2026-12-29")
+}

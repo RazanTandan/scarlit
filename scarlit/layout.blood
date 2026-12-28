@@ -12,7 +12,7 @@ namespace scarlit
 /// as often as you like: the sidebar shows everything drawn into it, in order.
 pub fn Ui.sidebar<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
     if !ui.blocks.is_empty() {
-        return ui.misplaced("ui.sidebar cannot be inside another block. Call it at the top level of draw.", body)
+        return misplaced(mut ui, "ui.sidebar cannot be inside another block. Call it at the top level of draw.", body)
     }
     ui.block(.Sidebar, "", body)
 }
@@ -26,7 +26,7 @@ pub fn Ui.columns<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
 /// One column of a `ui.columns` block.
 pub fn Ui.column<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
     if !ui.inside(.Columns) {
-        return ui.misplaced("ui.column belongs inside ui.columns: ui.columns { ui => ui.column { ui => ... } }", body)
+        return misplaced(mut ui, "ui.column belongs inside ui.columns: ui.columns { ui => ui.column { ui => ... } }", body)
     }
     ui.block(.Column, "", body)
 }
@@ -41,7 +41,7 @@ pub fn Ui.tabs<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
 /// One tab of a `ui.tabs` block, named `label`.
 pub fn Ui.tab<R>(mut ui: Ui, label: str, body: (mut Ui) -> R) -> R {
     if !ui.inside(.Tabs) {
-        return ui.misplaced("ui.tab \"$label\" belongs inside ui.tabs: ui.tabs { ui => ui.tab(\"$label\") { ui => ... } }", body)
+        return misplaced(mut ui, "ui.tab \"$label\" belongs inside ui.tabs: ui.tabs { ui => ui.tab(\"$label\") { ui => ... } }", body)
     }
     ui.block(.Tab, label, body)
 }
@@ -54,7 +54,7 @@ pub fn Ui.expander<R>(mut ui: Ui, label: str, body: (mut Ui) -> R) -> R {
 /// Draws a block that may hold only `child` blocks, such as columns that hold only columns.
 /// Anything else drawn directly inside it turns the block into an error.
 priv fn Ui.parent_of<R>(mut ui: Ui, kind: Kind, child: Kind, name: str, child_name: str, body: (mut Ui) -> R) -> R {
-    let (children, result) = ui.collect(kind, body)
+    let (children, result) = collect(mut ui, kind, body)
     for el in children {
         if el.kind != child && el.kind != .Error {
             ui.error("Inside $name, put everything in $child_name blocks. Found ${kind_name(el.kind)} outside them.")
@@ -67,21 +67,21 @@ priv fn Ui.parent_of<R>(mut ui: Ui, kind: Kind, child: Kind, name: str, child_na
 
 /// Adds a block of `kind` holding whatever `body` draws.
 priv fn Ui.block<R>(mut ui: Ui, kind: Kind, label: str, body: (mut Ui) -> R) -> R {
-    let (children, result) = ui.collect(kind, body)
+    let (children, result) = collect(mut ui, kind, body)
     ui.page.elements.push(Element { kind, label: label.clone(), children })
     result
 }
 
 /// Shows `message` where a block was called in the wrong place. The block still runs, so its
 /// inputs still give their values, but nothing it draws is shown.
-priv fn Ui.misplaced<R>(mut ui: Ui, message: str, body: (mut Ui) -> R) -> R {
-    let (_, result) = ui.collect(.Column, body)
+priv fn misplaced<R>(mut ui: Ui, message: str, body: (mut Ui) -> R) -> R {
+    let (_, result) = collect(mut ui, .Column, body)
     ui.error(message)
     result
 }
 
 /// Runs `body` and returns what it drew and what it gave, leaving the page as it was before.
-priv fn Ui.collect<R>(mut ui: Ui, kind: Kind, body: (mut Ui) -> R) -> (Vec<Element>, R) {
+priv fn collect<R>(mut ui: Ui, kind: Kind, body: (mut Ui) -> R) -> (Vec<Element>, R) {
     let outer = ui.page.elements.clone()
     ui.page.elements = []
     ui.blocks.push(kind)

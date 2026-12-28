@@ -244,3 +244,18 @@ every function. Each phase ends with a working demo and waits for approval.
   mailto links become links.
 - **Tabs and expanders keep their state in the page:** the chosen tab (by name) and an open expander stay
   as they are when the page reruns.
+
+## Phase 7 notes (2026-12-29)
+
+- **Values travel as text**, as before: a checkbox sends `true`/`false`, a multiselect a JSON list, a range
+  slider `low,high`, a date `YYYY-MM-DD`. Anything that does not parse gives the input's starting value.
+- **Today comes from the browser.** The page sends the reader's date with every rerun (`Input.today`), so
+  `ui.date_input` can start at today without the library needing Blood's clock: it keeps its three capabilities.
+- **Forms hold values in the page.** An input inside a `.sc-form` keeps its new value on the form instead of
+  sending it, and the page leaves that input as the reader set it. The submit button copies the held values
+  into the tab's values and reruns once, with itself as `clicked`.
+- **Download buttons make the file in the page** from the element's text, so they need no request and no rerun.
+- **Shared helpers are plain `priv fn`s.** In Blood a `priv fn Ui.f` is only for its file, while a `priv fn f`
+  is for its whole package, so `claim_id`, `tab_value`, `collect` and `misplaced` take `ui` as an argument.
+- **Checked in a real browser:** a script drives headless Edge over its DevTools protocol through every new
+  input on the gallery (18 checks), including that typing in a form does not rerun and that a download does not.

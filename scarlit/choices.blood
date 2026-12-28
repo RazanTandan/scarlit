@@ -1,0 +1,77 @@
+namespace scarlit
+
+// Inputs for picking: tick boxes, switches, one of a list, and several of a list.
+// The dropdown is in inputs.blood.
+
+/// Optional settings for `checkbox` and `toggle`.
+pub struct CheckboxSettings {
+    pub default: bool = false
+    pub key: str = ""
+}
+
+/// Optional settings for `multiselect`.
+pub struct MultiselectSettings {
+    /// The choices picked on the first run. Any that are not in the list are left out.
+    pub default: Vec<str> = []
+    pub key: str = ""
+}
+
+/// Shows a tick box and returns whether this tab has it ticked.
+pub fn Ui.checkbox(mut ui: Ui, label: str, settings: CheckboxSettings = CheckboxSettings {}) -> bool {
+    ui.on_off(.Checkbox, "checkbox", label, settings)
+}
+
+/// Shows an on/off switch and returns whether this tab has it on.
+pub fn Ui.toggle(mut ui: Ui, label: str, settings: CheckboxSettings = CheckboxSettings {}) -> bool {
+    ui.on_off(.Toggle, "toggle", label, settings)
+}
+
+/// Shows `choices` as round buttons, one of which is picked, and returns this tab's choice:
+/// the first one on the first run. With no choices, shows an error and returns "".
+pub fn Ui.radio(mut ui: Ui, label: str, choices: Vec<str>, settings: InputSettings = InputSettings {}) -> str {
+    if choices.is_empty() {
+        ui.error("The radio buttons \"$label\" have no choices.")
+        return ""
+    }
+    let first = choices[0]
+    let .Some(id) = claim_id(mut ui, "radio", label, settings.key) else { return first.clone() }
+    let chosen = tab_value(ui, id) ?? ""
+    let value = if choices.contains(chosen) { chosen } else { first.clone() }
+    ui.page.elements.push(Element { kind: .Radio, id, label: label.clone(), choices: choices.clone(), text: value.clone() })
+    value
+}
+
+/// Shows `choices` and lets the reader pick any number of them. Returns the picked ones, in the
+/// order of `choices`: none on the first run, unless `default` names some.
+pub fn Ui.multiselect(mut ui: Ui, label: str, choices: Vec<str>, settings: MultiselectSettings = MultiselectSettings {}) -> Vec<str> {
+    let start = only_choices(settings.default, choices)
+    let .Some(id) = claim_id(mut ui, "multiselect", label, settings.key) else { return start }
+    let picked = match tab_value(ui, id) {
+        .Some(text) => only_choices(std.json.decode<Vec<str>>(text) ?? start.clone(), choices),
+        .None => start.clone(),
+    }
+    ui.page.elements.push(Element { kind: .Multiselect, id, label: label.clone(), choices: choices.clone(), labels: picked.clone() })
+    picked
+}
+
+/// A checkbox or a toggle: they differ only in how they look.
+priv fn Ui.on_off(mut ui: Ui, kind: Kind, name: str, label: str, settings: CheckboxSettings) -> bool {
+    let .Some(id) = claim_id(mut ui, name, label, settings.key) else { return settings.default }
+    let on = match tab_value(ui, id) {
+        .Some(text) => text == "true",
+        .None => settings.default,
+    }
+    ui.page.elements.push(Element { kind, id, label: label.clone(), value: if on { 1 } else { 0 } })
+    on
+}
+
+/// The items of `picked` that are in `choices`, in the order of `choices`, each once.
+priv fn only_choices(picked: Vec<str>, choices: Vec<str>) -> Vec<str> {
+    let kept: Vec<str> = []
+    for choice in choices {
+        if picked.contains(choice) && !kept.contains(choice) {
+            kept.push(choice.clone())
+        }
+    }
+    kept
+}

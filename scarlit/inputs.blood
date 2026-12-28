@@ -23,8 +23,8 @@ pub struct NumberInputSettings {
 
 /// Shows a one-line text box and returns what this tab has typed in it.
 pub fn Ui.text_input(mut ui: Ui, label: str, settings: TextInputSettings = TextInputSettings {}) -> str {
-    let .Some(id) = ui.claim_id("text_input", label, settings.key) else { return settings.default.clone() }
-    let value = ui.tab_value(id) ?? settings.default.clone()
+    let .Some(id) = claim_id(mut ui, "text_input", label, settings.key) else { return settings.default.clone() }
+    let value = tab_value(ui, id) ?? settings.default.clone()
     ui.page.elements.push(Element { kind: .TextInput, id, label: label.clone(), text: value.clone() })
     value
 }
@@ -32,8 +32,8 @@ pub fn Ui.text_input(mut ui: Ui, label: str, settings: TextInputSettings = TextI
 /// Shows a box for a number and returns this tab's number. Anything that is not a finite number
 /// gives the default.
 pub fn Ui.number_input(mut ui: Ui, label: str, settings: NumberInputSettings = NumberInputSettings {}) -> f64 {
-    let .Some(id) = ui.claim_id("number_input", label, settings.key) else { return settings.default }
-    let typed = ui.tab_value(id) ?? ""
+    let .Some(id) = claim_id(mut ui, "number_input", label, settings.key) else { return settings.default }
+    let typed = tab_value(ui, id) ?? ""
     let n = std.num.parse_f64(typed.trim()) ?? settings.default
     let value = if is_finite(n) { n } else { settings.default }
     ui.page.elements.push(Element { kind: .NumberInput, id, label: label.clone(), number: value })
@@ -46,8 +46,8 @@ pub fn Ui.slider(mut ui: Ui, label: str, min: i64, max: i64, settings: InputSett
         ui.error("The slider \"$label\" has a min ($min) above its max ($max).")
         return min
     }
-    let .Some(id) = ui.claim_id("slider", label, settings.key) else { return min }
-    let n = std.num.parse_i64(ui.tab_value(id) ?? "") ?? min
+    let .Some(id) = claim_id(mut ui, "slider", label, settings.key) else { return min }
+    let n = std.num.parse_i64(tab_value(ui, id) ?? "") ?? min
     let value = std.num.clamp(n, min, max)
     ui.page.elements.push(Element { kind: .Slider, id, label: label.clone(), min, max, value })
     value
@@ -61,8 +61,8 @@ pub fn Ui.dropdown(mut ui: Ui, label: str, choices: Vec<str>, settings: InputSet
         return ""
     }
     let first = choices[0]
-    let .Some(id) = ui.claim_id("dropdown", label, settings.key) else { return first.clone() }
-    let chosen = ui.tab_value(id) ?? ""
+    let .Some(id) = claim_id(mut ui, "dropdown", label, settings.key) else { return first.clone() }
+    let chosen = tab_value(ui, id) ?? ""
     let value = if choices.contains(chosen) { chosen } else { first.clone() }
     ui.page.elements.push(Element { kind: .Dropdown, id, label: label.clone(), choices: choices.clone(), text: value.clone() })
     value
@@ -70,7 +70,7 @@ pub fn Ui.dropdown(mut ui: Ui, label: str, choices: Vec<str>, settings: InputSet
 
 /// Shows a button. Returns true only on the rerun that its click caused.
 pub fn Ui.button(mut ui: Ui, label: str, settings: InputSettings = InputSettings {}) -> bool {
-    let .Some(id) = ui.claim_id("button", label, settings.key) else { return false }
+    let .Some(id) = claim_id(mut ui, "button", label, settings.key) else { return false }
     let clicked = ui.input.clicked == id
     ui.page.elements.push(Element { kind: .Button, id, label: label.clone() })
     clicked
@@ -78,7 +78,7 @@ pub fn Ui.button(mut ui: Ui, label: str, settings: InputSettings = InputSettings
 
 /// An input's ID: `key:` and its key if it has one, else its type and label, such as `slider:Size`.
 /// If another input already has this ID, shows an error and returns none.
-priv fn Ui.claim_id(mut ui: Ui, kind: str, label: str, key: str) -> Option<str> {
+priv fn claim_id(mut ui: Ui, kind: str, label: str, key: str) -> Option<str> {
     let id = if key.is_empty() { "$kind:$label" } else { "key:$key" }
     if ui.used_ids.contains(id) {
         ui.error(duplicate_message(kind, label, key))
@@ -98,7 +98,113 @@ priv fn duplicate_message(kind: str, label: str, key: str) -> str {
 }
 
 /// The text this tab sent for the input `id`, if any.
-priv fn Ui.tab_value(ui: Ui, id: str) -> Option<str> {
+priv fn tab_value(ui: Ui, id: str) -> Option<str> {
     let .Some(text) = ui.input.values.lookup(id) else { return .None }
     .Some(text.clone())
+}
+
+/// Shows a box for several lines of text and returns what this tab has typed in it.
+pub fn Ui.text_area(mut ui: Ui, label: str, settings: TextInputSettings = TextInputSettings {}) -> str {
+    let .Some(id) = claim_id(mut ui, "text_area", label, settings.key) else { return settings.default.clone() }
+    let value = tab_value(ui, id) ?? settings.default.clone()
+    ui.page.elements.push(Element { kind: .TextArea, id, label: label.clone(), text: value.clone() })
+    value
+}
+
+/// Optional settings for `decimal_slider`.
+pub struct DecimalSliderSettings {
+    /// How far one move of the slider goes.
+    pub step: f64 = 0.1
+    pub key: str = ""
+}
+
+/// Shows a slider of decimal numbers from `min` to `max` and returns where this tab has it:
+/// `min` on the first run. `step: 0.5` sets how far one move goes; the default is 0.1.
+pub fn Ui.decimal_slider(mut ui: Ui, label: str, min: f64, max: f64, settings: DecimalSliderSettings = DecimalSliderSettings {}) -> f64 {
+    if !is_finite(min) || !is_finite(max) || min > max {
+        ui.error("The slider \"$label\" needs a min that is not above its max, both finite numbers.")
+        return min
+    }
+    if !is_finite(settings.step) || settings.step <= 0.0 {
+        ui.error("The slider \"$label\" needs a step above 0.")
+        return min
+    }
+    let .Some(id) = claim_id(mut ui, "decimal_slider", label, settings.key) else { return min }
+    let n = std.num.parse_f64(tab_value(ui, id) ?? "") ?? min
+    let value = if is_finite(n) { clamp_f64(n, min, max) } else { min }
+    ui.page.elements.push(Element { kind: .DecimalSlider, id, label: label.clone(), number: value, values: [min, max, settings.step] })
+    value
+}
+
+/// Shows a slider with two handles, from `min` to `max`, and returns the low and high ends this
+/// tab has picked: the whole range on the first run.
+pub fn Ui.range_slider(mut ui: Ui, label: str, min: i64, max: i64, settings: InputSettings = InputSettings {}) -> (i64, i64) {
+    if min > max {
+        ui.error("The slider \"$label\" has a min ($min) above its max ($max).")
+        return (min, max)
+    }
+    let .Some(id) = claim_id(mut ui, "range_slider", label, settings.key) else { return (min, max) }
+    let (low, high) = parse_range(tab_value(ui, id) ?? "", min, max)
+    ui.page.elements.push(Element { kind: .RangeSlider, id, label: label.clone(), min, max, values: [low.to_f64(), high.to_f64()] })
+    (low, high)
+}
+
+/// Optional settings for `date_input`. Dates are written `YYYY-MM-DD`.
+pub struct DateInputSettings {
+    /// The date on the first run. Empty means today, in the reader's time zone.
+    pub default: str = ""
+    /// The earliest date the reader can pick. Empty means no limit.
+    pub min: str = ""
+    /// The latest date the reader can pick. Empty means no limit.
+    pub max: str = ""
+    pub key: str = ""
+}
+
+/// Shows a date picker and returns this tab's date as `YYYY-MM-DD`: `default` on the first run,
+/// or today if there is no default.
+pub fn Ui.date_input(mut ui: Ui, label: str, settings: DateInputSettings = DateInputSettings {}) -> str {
+    let bounds: Vec<str> = [settings.default.clone(), settings.min.clone(), settings.max.clone()]
+    for bound in bounds {
+        if !bound.is_empty() && !is_date(bound) {
+            ui.error("The date input \"$label\" was given \"$bound\", which is not a date. Write dates as YYYY-MM-DD, such as 2026-12-29.")
+            return ""
+        }
+    }
+    let start = if settings.default.is_empty() { ui.input.today.clone() } else { settings.default.clone() }
+    let .Some(id) = claim_id(mut ui, "date_input", label, settings.key) else { return start }
+    let sent = tab_value(ui, id) ?? ""
+    let picked = if is_date(sent) { sent } else { start }
+    let value = clamp_date(picked, settings.min, settings.max)
+    ui.page.elements.push(Element { kind: .DateInput, id, label: label.clone(), text: value.clone(), low: settings.min.clone(), high: settings.max.clone() })
+    value
+}
+
+/// `low,high` as two numbers within `min` and `max`, low first. Anything else gives the whole range.
+priv fn parse_range(text: str, min: i64, max: i64) -> (i64, i64) {
+    let parts = text.split(",")
+    if parts.len() != 2 { return (min, max) }
+    let a = std.num.clamp(std.num.parse_i64(parts[0].trim()) ?? min, min, max)
+    let b = std.num.clamp(std.num.parse_i64(parts[1].trim()) ?? max, min, max)
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+priv fn clamp_f64(x: f64, min: f64, max: f64) -> f64 {
+    if x < min { min } else if x > max { max } else { x }
+}
+
+/// True for a date written `YYYY-MM-DD` with a month from 01 to 12 and a day from 01 to 31.
+priv fn is_date(text: str) -> bool {
+    if text.len() != 10 || text[4..5] != "-" || text[7..8] != "-" { return false }
+    let year = std.num.parse_i64(text[0..4]) ?? -1
+    let month = std.num.parse_i64(text[5..7]) ?? -1
+    let day = std.num.parse_i64(text[8..10]) ?? -1
+    year >= 0 && month >= 1 && month <= 12 && day >= 1 && day <= 31
+}
+
+/// `date` moved inside `min` and `max`, either of which may be "" for no limit.
+/// Dates written `YYYY-MM-DD` sort as text in date order.
+priv fn clamp_date(date: str, min: str, max: str) -> str {
+    if !min.is_empty() && date < min { return min.clone() }
+    if !max.is_empty() && date > max { return max.clone() }
+    date.clone()
 }
