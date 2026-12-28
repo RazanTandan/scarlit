@@ -1,0 +1,105 @@
+name: Release
+
+# Builds the `scarlit` program for each platform Blood supports and attaches it to a release.
+# Publishing a release on GitHub starts it; "Run workflow" builds the files without releasing them.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-24.04 }
+          - { platform: macos-arm64, os: macos-15 }
+          - { platform: windows-x86_64, os: windows-2025 }
+    steps:
+      - uses: actions/checkout@v7
+
+      # The official installers, from the same release tag as the compiler they install.
+      - name: Install Blood 0.0.25 (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
+          sh install.sh --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install Blood 0.0.25 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.ps1 -OutFile install.ps1
+          ./install.ps1 -Version 0.0.25 -NoPathUpdate
+          "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Show versions
+        shell: bash
+        run: blood --version
+
+      - name: Fetch the pinned packages
+        shell: bash
+        run: blood pkg fetch
+
+      - name: Test
+        shell: bash
+        run: blood test
+
+      - name: Build scarlit
+        shell: bash
+        run: |
+          exe=scarlit
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=scarlit.exe; fi
+          mkdir -p dist/scarlit
+          blood build scarlit.cli.main --release -o "dist/scarlit/$exe"
+          cp LICENSE README.md dist/scarlit/
+
+      - name: Package
+        shell: bash
+        run: |
+          name="scarlit-${{ matrix.platform }}"
+          cd dist
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a -tzip "$name.zip" scarlit > /dev/null
+          else
+            tar -czf "$name.tar.gz" scarlit
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scarlit-${{ matrix.platform }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  attach:
+    name: Attach to the release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum scarlit-* > SHA256SUMS.txt
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/* --repo "${{ github.repository }}"
