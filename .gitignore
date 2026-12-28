@@ -2,3 +2,5 @@
 build/
 # Each app's build output, made by `scarlit run`
 .scarlit/
+# The air dashboard's data file is local test data, not part of the project
+examples/air/air.csv

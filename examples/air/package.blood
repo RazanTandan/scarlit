@@ -1,0 +1,8 @@
+Package {
+    name: "air"
+    version: "0.1.0"
+    entry: "air.main"
+    deps: [
+        Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }
+    ]
+}

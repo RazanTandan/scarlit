@@ -1,0 +1,401 @@
+namespace air
+
+// A dashboard of daily air quality and weather in 31 cities, from air.csv.
+// air.csv is not in the repository. To run this app, put a CSV with one row per city and day
+// next to this file, with the columns city, country, region, date (YYYY-MM-DD), year,
+// aqi_category, and the measure columns listed in `measures()` below.
+// The tests do not need it: they write a small air.csv in memory.
+
+/// A number the dashboard can chart, and the CSV column it comes from.
+priv struct Measure {
+    name: str
+    column: str
+    unit: str
+    /// Where the "count days above" box starts, a common health limit for this measure.
+    limit: f64
+}
+
+priv fn measures() -> Vec<Measure> {
+    [
+        Measure { name: "US AQI", column: "us_aqi_mean", unit: "", limit: 100.0 },
+        Measure { name: "PM2.5", column: "pm2_5_mean", unit: " µg/m³", limit: 35.0 },
+        Measure { name: "PM10", column: "pm10_mean", unit: " µg/m³", limit: 150.0 },
+        Measure { name: "Nitrogen dioxide", column: "nitrogen_dioxide_mean", unit: " µg/m³", limit: 25.0 },
+        Measure { name: "Ozone", column: "ozone_mean", unit: " µg/m³", limit: 100.0 },
+        Measure { name: "Temperature", column: "temperature_2m_mean", unit: " °C", limit: 30.0 },
+        Measure { name: "Humidity", column: "relative_humidity_2m_mean", unit: "%", limit: 80.0 },
+        Measure { name: "Rain", column: "precipitation_sum", unit: " mm", limit: 10.0 },
+    ]
+}
+
+const ALL_REGIONS: str = "All regions"
+const ALL_YEARS: str = "All years"
+
+/// The US AQI categories, from best to worst.
+priv fn categories() -> Vec<str> {
+    ["Good", "Moderate", "Unhealthy for Sensitive Groups", "Unhealthy", "Very Unhealthy", "Hazardous"]
+}
+
+layer App: scarlit.App needs { std.sys.Fs } {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("Air quality in 31 cities")
+        ui.text("Daily air quality and weather from August 2022 to November 2026. Pick a city and a measure; everything below follows.")
+        try {
+            let data = scarlit.read_csv("air.csv")?
+            let at = Columns.find(data)?
+
+            let area = ui.dropdown("Region", with_first(ALL_REGIONS, data.distinct("region")?))
+            let city = ui.dropdown("City", cities_in(data, at, area))
+            let measure = pick_measure(ui.dropdown("Measure", measure_names()))
+            let year = ui.dropdown("Year", with_first(ALL_YEARS, data.distinct("year")?))
+            let limit = ui.number_input("Count days above", default: measure.limit, key: "limit:${measure.name}")
+
+            let days = city_days(data, at, city, year, measure)?
+            ui.text(summary(city, country_of(data, at, city), year, measure, days, limit))
+            let (months, averages) = monthly_averages(days)
+            ui.line_chart(months, averages)
+
+            ui.text("Days in each US AQI category, $city, ${year_words(year)}:")
+            ui.pie_chart(categories(), category_counts(days))
+
+            ui.text("Cities ranked by average ${measure.name}, ${area_words(area)}, ${year_words(year)}:")
+            let ranked = city_averages(data, at, area, year, measure)?
+            let (names, averages) = ranking_bars(ranked)
+            ui.bar_chart(names, averages)
+            ui.table(ranking_table(ranked, measure))
+        } catch {
+            scarlit.LoadError { message } => ui.error(message)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+
+// Reading the table
+
+/// Where each column the dashboard uses sits in a row of air.csv.
+priv struct Columns {
+    city: u64
+    country: u64
+    area: u64
+    date: u64
+    year: u64
+    category: u64
+}
+
+priv fn Columns.find(t: scarlit.Table) -> Columns fails { scarlit.LoadError } {
+    Columns {
+        city: column_at(t, "city")?
+        country: column_at(t, "country")?
+        area: column_at(t, "region")?
+        date: column_at(t, "date")?
+        year: column_at(t, "year")?
+        category: column_at(t, "aqi_category")?
+    }
+}
+
+priv fn column_at(t: scarlit.Table, name: str) -> u64 fails { scarlit.LoadError } {
+    for i in 0..t.columns.len() {
+        if t.columns[i] == name { return i }
+    }
+    fail scarlit.LoadError { message: "air.csv has no column \"$name\"." }
+}
+
+/// The cities of `area`, in the order they first appear.
+priv fn cities_in(t: scarlit.Table, at: Columns, area: str) -> Vec<str> {
+    let cities: Vec<str> = []
+    for row in t.rows {
+        if (area == ALL_REGIONS || row[at.area] == area) && !cities.contains(row[at.city]) {
+            cities.push(row[at.city].clone())
+        }
+    }
+    cities
+}
+
+priv fn country_of(t: scarlit.Table, at: Columns, city: str) -> str {
+    for row in t.rows {
+        if row[at.city] == city { return row[at.country].clone() }
+    }
+    ""
+}
+
+priv fn measure_names() -> Vec<str> {
+    let names: Vec<str> = []
+    for m in measures() {
+        names.push(m.name.clone())
+    }
+    names
+}
+
+priv fn pick_measure(name: str) -> Measure {
+    for m in measures() {
+        if m.name == name { return m.clone() }
+    }
+    measures()[0].clone()
+}
+
+/// One day of the chosen city: its date, the chosen measure, and its US AQI category.
+priv struct Day {
+    date: str
+    value: f64
+    category: str
+}
+
+/// The chosen city's days in `year`, oldest first.
+priv fn city_days(t: scarlit.Table, at: Columns, city: str, year: str, measure: Measure) -> Vec<Day> fails { scarlit.LoadError } {
+    let value_at = column_at(t, measure.column)?
+    let days: Vec<Day> = []
+    for row in t.rows {
+        if row[at.city] == city && (year == ALL_YEARS || row[at.year] == year) {
+            days.push(Day { date: row[at.date].clone(), value: number(row[value_at], measure)?, category: row[at.category].clone() })
+        }
+    }
+    days
+}
+
+priv fn number(cell: str, measure: Measure) -> f64 fails { scarlit.LoadError } {
+    std.num.parse_f64(cell) catch {
+        std.Malformed { .. } => fail scarlit.LoadError { message: "air.csv has \"$cell\" in the column ${measure.column}, which is not a number." }
+    }
+}
+
+// What the page shows
+
+/// One sentence about the chosen city: its average, its highest and lowest day, and the days over the limit.
+priv fn summary(city: str, country: str, year: str, measure: Measure, days: Vec<Day>, limit: f64) -> str {
+    if days.is_empty() {
+        return "$city has no days in ${year_words(year)}."
+    }
+    let high = days[0].clone()
+    let low = days[0].clone()
+    let sum: f64 = 0.0
+    let above: u64 = 0
+    for day in days {
+        sum = sum + day.value
+        if day.value > high.value { high = day.clone() }
+        if day.value < low.value { low = day.clone() }
+        if day.value > limit { above = above + 1 }
+    }
+    let n = days.len()
+    let unit = measure.unit
+    let text = "$city, $country, ${year_words(year)}: average ${measure.name} ${one_decimal(sum / n.to_f64())}$unit over ${with_commas(n)} days. "
+    text.push("Highest ${one_decimal(high.value)}$unit on ${high.date}, lowest ${one_decimal(low.value)}$unit on ${low.date}. ")
+    text.push("Above ${one_decimal(limit)}$unit on ${with_commas(above)} days (${percent(above, n)}).")
+    text
+}
+
+/// The average of each calendar month, as `2024-03`, in date order.
+priv fn monthly_averages(days: Vec<Day>) -> (Vec<str>, Vec<f64>) {
+    let months: Vec<str> = []
+    let averages: Vec<f64> = []
+    let sum: f64 = 0.0
+    let count: u64 = 0
+    for day in days {
+        let month = "${day.date[0..7]}"
+        if months.is_empty() || months[months.len() - 1] != month {
+            if count > 0 { averages.push(sum / count.to_f64()) }
+            months.push(month)
+            sum = 0.0
+            count = 0
+        }
+        sum = sum + day.value
+        count = count + 1
+    }
+    if count > 0 { averages.push(sum / count.to_f64()) }
+    (months, averages)
+}
+
+/// How many of the days fell in each US AQI category, in the order of `categories()`.
+priv fn category_counts(days: Vec<Day>) -> Vec<f64> {
+    let counts: Vec<f64> = []
+    for category in categories() {
+        let count: f64 = 0.0
+        for day in days {
+            if day.category == category { count = count + 1.0 }
+        }
+        counts.push(count)
+    }
+    counts
+}
+
+/// One city's average of the chosen measure.
+priv struct CityAverage {
+    city: str
+    country: str
+    area: str
+    sum: f64
+    days: u64
+}
+
+/// Every city of `area` with its average in `year`, highest average first.
+priv fn city_averages(t: scarlit.Table, at: Columns, area: str, year: str, measure: Measure) -> Vec<CityAverage> fails { scarlit.LoadError } {
+    let value_at = column_at(t, measure.column)?
+    let cities: Vec<CityAverage> = []
+    for row in t.rows {
+        if (area != ALL_REGIONS && row[at.area] != area) || (year != ALL_YEARS && row[at.year] != year) {
+            continue
+        }
+        let value = number(row[value_at], measure)?
+        let last = cities.len()
+        if last == 0 || cities[last - 1].city != row[at.city] {
+            cities.push(CityAverage { city: row[at.city].clone(), country: row[at.country].clone(), area: row[at.area].clone(), sum: 0.0, days: 0 })
+        }
+        let i = cities.len() - 1
+        cities[i].sum = cities[i].sum + value
+        cities[i].days = cities[i].days + 1
+    }
+    cities.sort_by { (a: CityAverage, b: CityAverage) -> std.Ordering => higher_first(average(a), average(b)) }
+    cities
+}
+
+/// One bar per city: its name and its average.
+priv fn ranking_bars(cities: Vec<CityAverage>) -> (Vec<str>, Vec<f64>) {
+    let names: Vec<str> = []
+    let averages: Vec<f64> = []
+    for c in cities {
+        names.push(c.city.clone())
+        averages.push(average(c))
+    }
+    (names, averages)
+}
+
+/// The ranked cities with their country, region and average.
+priv fn ranking_table(cities: Vec<CityAverage>, measure: Measure) -> scarlit.Table {
+    let rows: Vec<Vec<str>> = []
+    for i in 0..cities.len() {
+        let c = cities[i].clone()
+        rows.push(["${i + 1}", c.city.clone(), c.country.clone(), c.area.clone(), "${one_decimal(average(c))}${measure.unit}"])
+    }
+    scarlit.Table { columns: ["Rank", "City", "Country", "Region", "Average"], rows }
+}
+
+priv fn average(c: CityAverage) -> f64 {
+    if c.days == 0 { 0.0 } else { c.sum / c.days.to_f64() }
+}
+
+priv fn higher_first(a: f64, b: f64) -> std.Ordering {
+    if a > b { .Less } else if a < b { .Greater } else { .Equal }
+}
+
+// Small helpers
+
+priv fn with_first(first: str, rest: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = [first.clone()]
+    for item in rest {
+        all.push(item.clone())
+    }
+    all
+}
+
+priv fn year_words(year: str) -> str {
+    if year == ALL_YEARS { "2022 to 2026" } else { year.clone() }
+}
+
+priv fn area_words(area: str) -> str {
+    if area == ALL_REGIONS { "all regions" } else { area.clone() }
+}
+
+/// `x` rounded to one decimal place, such as `-3.5` or `172.0`.
+priv fn one_decimal(x: f64) -> str {
+    let tenths = if x < 0.0 { (x * 10.0 - 0.5).to_i64() } else { (x * 10.0 + 0.5).to_i64() }
+    let sign = if tenths < 0 { "-" } else { "" }
+    let size = if tenths < 0 { 0 - tenths } else { tenths }
+    "$sign${size / 10}.${size % 10}"
+}
+
+/// `part` as a share of `whole`, such as `26%`.
+priv fn percent(part: u64, whole: u64) -> str {
+    if whole == 0 { return "0%" }
+    "${(part * 100 + whole / 2) / whole}%"
+}
+
+/// `1574` as `1,574`.
+priv fn with_commas(n: u64) -> str {
+    if n < 1000 {
+        return "$n"
+    }
+    let last = n % 1000
+    let zeros = if last < 10 { "00" } else if last < 100 { "0" } else { "" }
+    "${with_commas(n / 1000)},$zeros$last"
+}
+
+// Tests, on a small made-up air.csv
+
+const SMALL_CSV: str = "city,country,region,date,year,us_aqi_mean,pm2_5_mean,pm10_mean,nitrogen_dioxide_mean,ozone_mean,temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum,aqi_category\nOslo,Norway,Europe,2023-12-31,2023,40,5,9,10,50,-3.5,80,1.0,Good\nOslo,Norway,Europe,2024-01-01,2024,60,8,12,15,45,-6.0,85,0.0,Moderate\nOslo,Norway,Europe,2024-01-02,2024,120,30,40,20,40,-1.0,90,4.0,Unhealthy for Sensitive Groups\nPune,India,South Asia,2024-01-01,2024,160,60,90,30,35,22.0,50,0.0,Unhealthy\n"
+
+priv fn with_air_csv() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write("air.csv", std.bytes.of_str(SMALL_CSV))?
+}
+
+test "the dashboard starts with the first city and US AQI over all years" {
+    provide { std.sys.MemFs, App } {
+        with_air_csv()?
+        let page = scarlit.draw_page(scarlit.Input.empty())
+        assert page.elements[2].choices == ["All regions", "Europe", "South Asia"]
+        assert page.elements[3].choices == ["Oslo", "Pune"]
+        assert page.elements[7].text == "Oslo, Norway, 2022 to 2026: average US AQI 73.3 over 3 days. Highest 120.0 on 2024-01-02, lowest 40.0 on 2023-12-31. Above 100.0 on 1 days (33%)."
+        assert page.elements[8].labels == ["2023-12", "2024-01"]
+        assert page.elements[8].values == [40.0, 90.0]
+    }
+}
+
+test "the pie chart counts the city's days in each category" {
+    provide { std.sys.MemFs, App } {
+        with_air_csv()?
+        let pie = scarlit.draw_page(scarlit.Input.empty()).elements[10]
+        assert pie.kind == .PieChart
+        assert pie.labels == categories()
+        assert pie.values == [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+    }
+}
+
+test "the ranking puts the highest average first" {
+    provide { std.sys.MemFs, App } {
+        with_air_csv()?
+        let page = scarlit.draw_page(scarlit.Input.empty().with("dropdown:Year", "2024"))
+        assert page.elements[12].labels == ["Pune", "Oslo"]
+        assert page.elements[12].values == [160.0, 90.0]
+        let ranking = page.elements[13]
+        assert ranking.rows == [["1", "Pune", "India", "South Asia", "160.0"], ["2", "Oslo", "Norway", "Europe", "90.0"]]
+    }
+}
+
+test "a region narrows the cities and the ranking" {
+    provide { std.sys.MemFs, App } {
+        with_air_csv()?
+        let input = scarlit.Input.empty().with("dropdown:Region", "South Asia").with("dropdown:Measure", "Temperature")
+        let page = scarlit.draw_page(input)
+        assert page.elements[3].choices == ["Pune"]
+        assert page.elements[7].text.starts_with("Pune, India, 2022 to 2026: average Temperature 22.0 °C over 1 days.")
+        assert page.elements[13].rows.len() == 1
+    }
+}
+
+test "each measure keeps its own limit" {
+    provide { std.sys.MemFs, App } {
+        with_air_csv()?
+        let page = scarlit.draw_page(scarlit.Input.empty().with("dropdown:Measure", "PM2.5"))
+        assert page.elements[6].number == 35.0
+        assert page.elements[6].id == "key:limit:PM2.5"
+    }
+}
+
+test "a missing air.csv shows a readable error" {
+    provide { std.sys.MemFs, App } {
+        let page = scarlit.draw_page(scarlit.Input.empty())
+        assert page.elements[2].kind == .Error
+        assert page.elements[2].text == "There is no file air.csv in the app's folder."
+    }
+}
+
+test "numbers are shown the way people write them" {
+    assert one_decimal(149.24) == "149.2"
+    assert one_decimal(-3.46) == "-3.5"
+    assert one_decimal(0.04) == "0.0"
+    assert with_commas(48383) == "48,383"
+    assert percent(332, 366) == "91%"
+}

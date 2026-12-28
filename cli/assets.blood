@@ -35,6 +35,21 @@ pub fn page_html() -> str {
   .sc-chart .sc-line { fill: none; stroke: #c92a2a; stroke-width: 2; }
   .sc-chart .sc-dot { fill: #c92a2a; }
   .sc-chart text { font-size: 12px; fill: #57606a; }
+  .sc-chart .sc-name { font-size: 13px; fill: #1f2328; }
+  .sc-chart .sc-bar { fill: #c92a2a; }
+  .sc-chart .sc-hit { fill: transparent; }
+  .sc-chart .sc-row:hover .sc-hit { fill: #f6f8fa; }
+  .sc-chart .sc-slice { stroke: #fff; stroke-width: 2; }
+  .sc-chart .sc-slice:hover, .sc-chart .sc-key:hover rect { opacity: 0.8; }
+  /* Pie slice colours, in a fixed order that stays easy to tell apart, also for colour-blind readers. */
+  .sc-chart .sc-fill-1 { fill: #257de0; }
+  .sc-chart .sc-fill-2 { fill: #f47230; }
+  .sc-chart .sc-fill-3 { fill: #00b894; }
+  .sc-chart .sc-fill-4 { fill: #f2a600; }
+  .sc-chart .sc-fill-5 { fill: #ee7fac; }
+  .sc-chart .sc-fill-6 { fill: #008a17; }
+  .sc-chart .sc-fill-7 { fill: #6a4ce2; }
+  .sc-chart .sc-fill-8 { fill: #ec4647; }
   #sc-status { position: fixed; top: 0.75rem; right: 0.75rem; background: #fff8c5; border: 1px solid #d4a72c;
                border-radius: 6px; padding: 0.25rem 0.75rem; font-size: 0.875rem; }
   #sc-status:empty { display: none; }
@@ -106,7 +121,9 @@ pub fn page_html() -> str {
     Dropdown: { make: makeDropdown, update: updateDropdown },
     Button: { make: child("button"), update: updateButton },
     Table: { make: makeTable, update: updateTable },
-    LineChart: { make: function () {}, update: updateLineChart }
+    LineChart: { make: function () {}, update: updateLineChart },
+    BarChart: { make: function () {}, update: updateBarChart },
+    PieChart: { make: function () {}, update: updatePieChart }
   };
   var unknown = { make: child("p"), update: function (node, el) {
     node.firstChild.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
@@ -177,11 +194,100 @@ pub fn page_html() -> str {
     chart.appendChild(svg("polyline", { points: ys.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), "class": "sc-line" }));
     ys.forEach(function (v, i) {
       var dot = svg("circle", { cx: x(i), cy: y(v), r: 3.5, "class": "sc-dot" });
-      var tip = svg("title", {});
-      tip.textContent = labels[i] + ": " + number(v);
-      dot.appendChild(tip);
+      dot.appendChild(tooltip(labels[i] + ": " + number(v)));
       chart.appendChild(dot);
     });
+  }
+
+  // Draws one horizontal bar per value, top to bottom in the order given, as SVG.
+  // Names sit on the left, each value at the end of its bar, and bars grow from a zero line.
+  function updateBarChart(node, el) {
+    var labels = el.labels || [], xs = el.values || [];
+    var names = labels.map(function (name) { return name.length > 28 ? name.slice(0, 27) + "\u2026" : name; });
+    var longest = names.reduce(function (a, name) { return Math.max(a, name.length); }, 0);
+    var row = 26, bar = 18, top = 8, width = 640, right = 64;
+    var left = Math.min(220, Math.max(48, longest * 7 + 16));
+    var height = top * 2 + Math.max(1, xs.length) * row;
+    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
+                             "aria-label": "Bar chart of " + xs.length + " values" });
+    node.replaceChildren(chart);
+    if (xs.length === 0) {
+      chart.appendChild(svgText(width / 2, height / 2 + 4, "No data", "middle"));
+      return;
+    }
+    var low = Math.min(0, Math.min.apply(null, xs)), high = Math.max(0, Math.max.apply(null, xs));
+    if (low === high) { high = 1; }
+    function x(v) { return left + (v - low) * (width - left - right) / (high - low); }
+
+    xs.forEach(function (v, i) {
+      var y = top + i * row, group = svg("g", { "class": "sc-row" });
+      group.appendChild(svg("rect", { x: 0, y: y, width: width, height: row, "class": "sc-hit" }));
+      var name = svgText(left - 8, y + row / 2 + 4, names[i], "end");
+      name.setAttribute("class", "sc-name");
+      group.appendChild(name);
+      if (v !== 0) { group.appendChild(svg("path", { d: barPath(x(0), x(v), y + (row - bar) / 2, bar), "class": "sc-bar" })); }
+      group.appendChild(svgText(v < 0 ? x(v) - 6 : x(v) + 6, y + row / 2 + 4, number(v), v < 0 ? "end" : "start"));
+      group.appendChild(tooltip(labels[i] + ": " + number(v)));
+      chart.appendChild(group);
+    });
+    chart.appendChild(svg("line", { x1: x(0), y1: top, x2: x(0), y2: height - top, "class": "sc-axis" }));
+  }
+
+  // A bar from x0 (the zero line, square) to x1 (the value, with rounded corners).
+  function barPath(x0, x1, y, h) {
+    var s = x1 > x0 ? 1 : -1, r = Math.min(4, Math.abs(x1 - x0), h / 2);
+    return "M" + x0 + "," + y + " H" + (x1 - s * r) + " Q" + x1 + "," + y + " " + x1 + "," + (y + r) +
+           " V" + (y + h - r) + " Q" + x1 + "," + (y + h) + " " + (x1 - s * r) + "," + (y + h) + " H" + x0 + " Z";
+  }
+
+  // Draws one slice per value, clockwise from the top, with a legend that names each slice
+  // and gives its value and share, so a reader never has to match colours alone.
+  function updatePieChart(node, el) {
+    var labels = el.labels || [], parts = el.values || [];
+    var width = 640, height = 260, cx = 130, cy = 130, r = 110, key = 28;
+    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
+                             "aria-label": "Pie chart of " + parts.length + " values" });
+    node.replaceChildren(chart);
+    var total = parts.reduce(function (a, b) { return a + b; }, 0);
+    if (total <= 0) {
+      chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
+      return;
+    }
+    var angle = -Math.PI / 2, keyTop = height / 2 - parts.length * key / 2;
+    parts.forEach(function (v, i) {
+      var colour = "sc-fill-" + (i + 1), share = (v / total * 100).toFixed(1) + "%";
+      var words = labels[i] + ": " + number(v) + " (" + share + ")";
+      if (v > 0) {
+        var slice = slicePath(cx, cy, r, angle, angle + v / total * 2 * Math.PI);
+        slice.setAttribute("class", "sc-slice " + colour);
+        slice.appendChild(tooltip(words));
+        chart.appendChild(slice);
+        angle += v / total * 2 * Math.PI;
+      }
+      var y = keyTop + i * key, entry = svg("g", { "class": "sc-key" });
+      entry.appendChild(svg("rect", { x: 280, y: y + 8, width: 12, height: 12, rx: 3, "class": colour }));
+      var name = svgText(300, y + 18, labels[i], "start");
+      name.setAttribute("class", "sc-name");
+      entry.appendChild(name);
+      entry.appendChild(svgText(width - 16, y + 18, number(v) + " \u00b7 " + share, "end"));
+      entry.appendChild(tooltip(words));
+      chart.appendChild(entry);
+    });
+  }
+
+  // A slice of the circle at (cx, cy) from angle a to angle b, in radians; a whole circle if it is all of it.
+  function slicePath(cx, cy, r, a, b) {
+    if (b - a > 2 * Math.PI - 1e-9) { return svg("circle", { cx: cx, cy: cy, r: r }); }
+    var large = b - a > Math.PI ? 1 : 0;
+    return svg("path", { d: "M" + cx + "," + cy + " L" + (cx + r * Math.cos(a)) + "," + (cy + r * Math.sin(a)) +
+                            " A" + r + "," + r + " 0 " + large + " 1 " + (cx + r * Math.cos(b)) + "," + (cy + r * Math.sin(b)) + " Z" });
+  }
+
+  // A hover tooltip for an SVG shape.
+  function tooltip(text) {
+    var tip = svg("title", {});
+    tip.textContent = text;
+    return tip;
   }
 
   function svg(tag, attributes) {
@@ -196,8 +302,8 @@ pub fn page_html() -> str {
     return node;
   }
 
-  // A number short enough for an axis: at most 6 significant digits.
-  function number(v) { return String(Number(v.toPrecision(6))); }
+  // A number short enough for an axis: one decimal place, or three for values below 1.
+  function number(v) { return String(Number(v.toFixed(Math.abs(v) < 1 ? 3 : 1))); }
 
   // Inputs. Each keeps this tab's value in `values` and reruns when it changes.
   // An update never overwrites an input the user is in, so typing and dragging are not disturbed.

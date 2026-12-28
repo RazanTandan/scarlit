@@ -31,17 +31,69 @@ pub fn Ui.table(mut ui: Ui, table: Table) {
 /// Shows a line chart with one point per value, evenly spaced, named by `labels` along the bottom.
 /// If the two lists differ in length, or a value is not a finite number, shows an error instead.
 pub fn Ui.line_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
-    if labels.len() != values.len() {
-        ui.error("The line chart has ${labels.len()} labels but ${values.len()} values. Give it one label per value.")
+    let problem = chart_problem("line chart", labels, values)
+    if !problem.is_empty() {
+        ui.error(problem)
         return
+    }
+    ui.page.elements.push(Element { kind: .LineChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// Shows a bar chart: one horizontal bar per value, named by its label, in the order given.
+/// If the two lists differ in length, or a value is not a finite number, shows an error instead.
+pub fn Ui.bar_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("bar chart", labels, values)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .BarChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// The most slices a pie chart shows. Each slice has its own colour, and past 8
+/// the colours get too close to tell apart.
+pub const MOST_PIE_SLICES: u64 = 8
+
+/// Shows a pie chart: one slice per value, sized by its share of the total, with a legend.
+/// Shows an error instead if the lists differ in length, a value is negative or not a
+/// finite number, or there are more than 8 slices.
+pub fn Ui.pie_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("pie chart", labels, values)
+    if problem.is_empty() {
+        problem = pie_problem(values)
+    }
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .PieChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// What is wrong with a chart's labels and values, or "" if nothing is.
+priv fn chart_problem(chart: str, labels: Vec<str>, values: Vec<f64>) -> str {
+    if labels.len() != values.len() {
+        return "The $chart has ${labels.len()} labels but ${values.len()} values. Give it one label per value."
     }
     for i in 0..values.len() {
         if !is_finite(values[i]) {
-            ui.error("Value ${i + 1} of the line chart is not a finite number.")
-            return
+            return "Value ${i + 1} of the $chart is not a finite number."
         }
     }
-    ui.page.elements.push(Element { kind: .LineChart, labels: labels.clone(), values: values.clone() })
+    ""
+}
+
+/// What is wrong with a pie chart's values, or "" if nothing is.
+priv fn pie_problem(values: Vec<f64>) -> str {
+    let slices = values.len()
+    if slices > MOST_PIE_SLICES {
+        return "The pie chart has $slices slices, but it shows at most $MOST_PIE_SLICES. Add the smallest together as \"Other\", or use ui.bar_chart."
+    }
+    for i in 0..slices {
+        if values[i] < 0.0 {
+            return "Value ${i + 1} of the pie chart is negative. A pie chart shows parts of a whole, so every value must be 0 or more."
+        }
+    }
+    ""
 }
 
 /// False for infinity and NaN, which JSON cannot carry. Both make `x - x` NaN, and NaN equals nothing.

@@ -99,6 +99,8 @@ Press Ctrl+C in the terminal to stop.
 | `ui.error(message)` | A message in a red box |
 | `ui.table(table)` | A `scarlit.Table` of columns and rows |
 | `ui.line_chart(labels, values)` | One point per value, labelled along the bottom |
+| `ui.bar_chart(labels, values)` | One horizontal bar per value, named on the left, in the order given |
+| `ui.pie_chart(labels, values)` | One slice per value (at most 8, none negative), with a legend of values and shares |
 
 | Data | Does |
 |---|---|
@@ -204,7 +206,7 @@ Scarlit 0.1 is early, and Blood itself is pre-release, so expect changes.
 - **Supported:** Blood 0.0.25, pinned in [workspace.blood](workspace.blood). CI runs `blood check` and
   `blood test` on Linux. Tested by hand on Windows 11. macOS should work but is untested.
 - **Rebuild time:** about 2 to 2.5 seconds from save to updated page on a laptop, almost all of it Blood's own build.
-- **Not yet:** multiple pages, file uploads, themes, other chart types, and a ready-made `scarlit`
+- **Not yet:** multiple pages, file uploads, themes, chart types beyond line, bar and pie, and a ready-made `scarlit`
   program to download (for now you build it once, as above).
 
 ## Developing Scarlit

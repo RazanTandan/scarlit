@@ -19,6 +19,9 @@ layer App: scarlit.App {
         ui.text("$name sold $boxes boxes in $months months, worth ${boxes.to_f64() * price}.")
         ui.table(sales_table(sales, price))
         ui.line_chart(month_names(months), as_f64(sales))
+        ui.bar_chart(month_names(months), as_f64(sales))
+        let (quarters, per_quarter) = quarterly(sales)
+        ui.pie_chart(quarters, per_quarter)
     }
 }
 
@@ -66,6 +69,21 @@ priv fn month_names(count: i64) -> Vec<str> {
     names
 }
 
+/// Boxes sold in each quarter the months reach into, named Q1 to Q4.
+priv fn quarterly(sales: Vec<i64>) -> (Vec<str>, Vec<f64>) {
+    let names: Vec<str> = []
+    let boxes: Vec<f64> = []
+    for i in 0..sales.len() {
+        if i % 3 == 0 {
+            names.push("Q${i / 3 + 1}")
+            boxes.push(0.0)
+        }
+        let last = boxes.len() - 1
+        boxes[last] = boxes[last] + sales[i].to_f64()
+    }
+    (names, boxes)
+}
+
 priv fn total(sales: Vec<i64>) -> i64 {
     let sum: i64 = 0
     for boxes in sales {
@@ -89,7 +107,7 @@ test "the gallery shows every kind of input and output" {
         for el in page.elements {
             kinds.push(el.kind)
         }
-        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart]
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart]
         for kind in expected {
             assert kinds.contains(kind)
         }
@@ -118,5 +136,15 @@ test "the hello line shows only on the rerun the button's click caused" {
         let next = scarlit.draw_page(scarlit.Input.empty())
         assert clicked.elements.len() == next.elements.len() + 1
         assert clicked.elements[7].text.starts_with("Hello, Ada!")
+    }
+}
+
+test "the pie chart adds the months up by quarter" {
+    provide { App } {
+        let input = scarlit.Input.empty().with("slider:Months", "4").with("dropdown:Trend", "Rising")
+        let pie = scarlit.draw_page(input).elements[11]
+        assert pie.kind == .PieChart
+        assert pie.labels == ["Q1", "Q2"]
+        assert pie.values == [42.0, 22.0]
     }
 }
