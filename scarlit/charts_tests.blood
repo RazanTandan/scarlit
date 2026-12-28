@@ -1,0 +1,119 @@
+namespace scarlit
+
+priv fn months() -> Vec<str> { ["Jan", "Feb", "Mar"] }
+
+priv fn two_cities() -> Vec<Series> {
+    [Series { name: "Oslo", values: [1.0, 2.0, 3.0] }, Series { name: "Pune", values: [4.0, 5.0, 6.0] }]
+}
+
+priv fn only_element(ui: Ui) -> Element {
+    let page = ui.page()
+    assert page.elements.len() == 1
+    page.elements[0].clone()
+}
+
+test "an area chart keeps its labels and values" {
+    let ui = Ui.new(Input.empty())
+    ui.area_chart(months(), [1.0, 2.0, 3.0])
+    let el = only_element(ui)
+    assert el.kind == .AreaChart
+    assert el.values == [1.0, 2.0, 3.0]
+}
+
+test "a line chart of several series keeps each series by name" {
+    let ui = Ui.new(Input.empty())
+    ui.line_chart_series(months(), two_cities())
+    let el = only_element(ui)
+    assert el.kind == .LineChart
+    assert el.labels == months()
+    assert el.series == two_cities()
+    assert el.stacked == .None
+}
+
+test "bars of several series are side by side unless stacked" {
+    let side = Ui.new(Input.empty())
+    side.bar_chart_series(months(), two_cities())
+    assert only_element(side).stacked == .None
+    let stacked = Ui.new(Input.empty())
+    stacked.bar_chart_series(months(), two_cities(), stacked: true)
+    assert only_element(stacked).stacked == .Some(true)
+}
+
+test "areas of several series are stacked" {
+    let ui = Ui.new(Input.empty())
+    ui.area_chart_series(months(), two_cities())
+    assert only_element(ui).stacked == .Some(true)
+}
+
+test "a series with too few values shows an error that names it" {
+    let ui = Ui.new(Input.empty())
+    ui.line_chart_series(months(), [Series { name: "Oslo", values: [1.0] }])
+    let el = only_element(ui)
+    assert el.kind == .Error
+    assert el.text == "Series \"Oslo\" of the line chart has 1 values, but there are 3 labels. Give it one value per label."
+}
+
+test "two series with the same name show an error" {
+    let ui = Ui.new(Input.empty())
+    ui.line_chart_series(months(), [Series { name: "Oslo", values: [1.0, 2.0, 3.0] }, Series { name: "Oslo", values: [1.0, 2.0, 3.0] }])
+    assert only_element(ui).text.contains("two series called \"Oslo\"")
+}
+
+test "a chart with no series, or more than 8, shows an error" {
+    let none = Ui.new(Input.empty())
+    none.line_chart_series(months(), [])
+    assert only_element(none).text.contains("no series")
+    let many: Vec<Series> = []
+    for i in 0..9 {
+        many.push(Series { name: "S$i", values: [1.0, 2.0, 3.0] })
+    }
+    let ui = Ui.new(Input.empty())
+    ui.bar_chart_series(months(), many)
+    assert only_element(ui).text.contains("at most 8")
+}
+
+test "stacked charts refuse negative values; side by side bars allow them" {
+    let below: Vec<Series> = [Series { name: "Loss", values: [1.0, -2.0, 3.0] }]
+    let area = Ui.new(Input.empty())
+    area.area_chart_series(months(), below)
+    assert only_element(area).text.contains("negative")
+    let bars = Ui.new(Input.empty())
+    bars.bar_chart_series(months(), below)
+    assert only_element(bars).kind == .BarChart
+}
+
+test "a scatter chart keeps its points, groups and axis names" {
+    let ui = Ui.new(Input.empty())
+    let groups: Vec<str> = ["Oslo", "Pune"]
+    ui.scatter_chart([1.0, 2.0], [3.0, 4.0], x_title: "Rain", y_title: "AQI", groups: groups)
+    let el = only_element(ui)
+    assert el.kind == .ScatterChart
+    assert el.xs == [1.0, 2.0]
+    assert el.values == [3.0, 4.0]
+    assert el.labels == ["Oslo", "Pune"]
+    assert el.x_title == "Rain"
+    assert el.y_title == "AQI"
+}
+
+test "a scatter chart with uneven lists or too many groups shows an error" {
+    let uneven = Ui.new(Input.empty())
+    uneven.scatter_chart([1.0, 2.0], [3.0])
+    assert only_element(uneven).text.contains("2 x values but 1 y values")
+    let groups: Vec<str> = []
+    let xs: Vec<f64> = []
+    for i in 0..9 {
+        groups.push("G$i")
+        xs.push(1.0)
+    }
+    let crowded = Ui.new(Input.empty())
+    crowded.scatter_chart(xs, xs, groups: groups)
+    assert only_element(crowded).text.contains("9 groups")
+}
+
+test "a series chart is sent as JSON with its series" {
+    let ui = Ui.new(Input.empty())
+    let one: Vec<Series> = [Series { name: "Oslo", values: [1.5] }]
+    let labels: Vec<str> = ["Jan"]
+    ui.bar_chart_series(labels, one, stacked: true)
+    assert std.json.encode(ui.page()).contains(r#""series":[{"name":"Oslo","values":[1.5]}],"stacked":true"#)
+}

@@ -1,7 +1,7 @@
 namespace gallery
 
 /// Every input and output Scarlit has, on one page.
-layer App: scarlit.App {
+layer App: scarlit.App needs { std.sys.Fs } {
     fn draw(mut ui: scarlit.Ui) {
         ui.title("Scarlit gallery")
         ui.text("Every input and output Scarlit has, on one page. Change an input and the page updates.")
@@ -94,6 +94,19 @@ layer App: scarlit.App {
             ui.forget_state("todo")
         }
         ui.markdown(todo_list(todo))
+        ui.header("Data and charts")
+        let half_year = month_names(6)
+        let rain = rainfall()
+        ui.line_chart_series(half_year, rain)
+        ui.area_chart_series(half_year, rain)
+        let halves: Vec<str> = ["Jan to Mar", "Apr to Jun"]
+        ui.bar_chart_series(halves, rain_by_half(rain), stacked: true)
+        let (warmth, wet, city_of) = rain_points()
+        ui.scatter_chart(warmth, wet, x_title: "Temperature (°C)", y_title: "Rain (mm)", groups: city_of)
+        ui.data_table(rain_table(rain), height: 240)
+        ui.image("logo.svg", caption: "An SVG file from the app's folder.", width: 240)
+        ui.json(Station { city: "Oslo", height_m: 94, sensors: ["rain", "temperature"], active: true })
+
         ui.sidebar { ui =>
             ui.header("Sidebar")
             ui.text("Put filters here with ui.sidebar { ui => ... }.")
@@ -142,6 +155,64 @@ priv fn order_words(size: str, flavours: Vec<str>, posted: bool, wrapped: bool, 
     let wrap = if wrapped { ", gift wrapped" } else { "" }
     let off = (discount * 100.0 + 0.5).to_i64()
     "A $size box of $picked, $how$wrap, $off% off, for months $from to $to, on $day."
+}
+
+/// Made-up monthly rain in three cities, January to June, in millimetres.
+priv fn rainfall() -> Vec<scarlit.Series> {
+    [
+        scarlit.Series { name: "Oslo", values: [49.0, 36.0, 47.0, 41.0, 53.0, 65.0] },
+        scarlit.Series { name: "Pune", values: [2.0, 1.0, 3.0, 12.0, 30.0, 140.0] },
+        scarlit.Series { name: "Lima", values: [1.0, 1.0, 1.0, 0.0, 1.0, 2.0] },
+    ]
+}
+
+/// Each city's rain added up over the first and the second three months.
+priv fn rain_by_half(rain: Vec<scarlit.Series>) -> Vec<scarlit.Series> {
+    let halves: Vec<scarlit.Series> = []
+    for city in rain {
+        let first = city.values[0] + city.values[1] + city.values[2]
+        let second = city.values[3] + city.values[4] + city.values[5]
+        halves.push(scarlit.Series { name: city.name.clone(), values: [first, second] })
+    }
+    halves
+}
+
+/// Made-up days: temperature against rain, and which city each day was in.
+priv fn rain_points() -> (Vec<f64>, Vec<f64>, Vec<str>) {
+    let warmth: Vec<f64> = []
+    let wet: Vec<f64> = []
+    let city_of: Vec<str> = []
+    for day in 0..12 {
+        let d = day.to_f64()
+        warmth.push(-4.0 + d * 1.5)
+        wet.push(1.0 + (d * 7.0) % 9.0)
+        city_of.push("Oslo")
+        warmth.push(24.0 + d * 0.8)
+        wet.push(d * d * 0.9)
+        city_of.push("Pune")
+    }
+    (warmth, wet, city_of)
+}
+
+/// The rain as rows of city, month and millimetres, for the data table.
+priv fn rain_table(rain: Vec<scarlit.Series>) -> scarlit.Table {
+    let months = month_names(6)
+    let rows: Vec<Vec<str>> = []
+    for city in rain {
+        for i in 0..months.len() {
+            rows.push([city.name.clone(), months[i].clone(), "${city.values[i].to_i64()}"])
+        }
+    }
+    scarlit.Table { columns: ["City", "Month", "Rain (mm)"], rows }
+}
+
+/// A weather station, shown with ui.json.
+@derive(std.Json)
+priv struct Station {
+    city: str
+    height_m: i64
+    sensors: Vec<str>
+    active: bool
 }
 
 /// The to-do list as Markdown, one item per line.
@@ -206,13 +277,14 @@ priv fn as_f64(numbers: Vec<i64>) -> Vec<f64> {
 }
 
 test "the gallery shows every kind of input and output" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
+        std.sys.Fs.write("logo.svg", std.bytes.of_str("<svg xmlns=\"http://www.w3.org/2000/svg\"/>"))?
         let page = scarlit.draw_page(scarlit.Input.empty())
         let kinds: Vec<scarlit.Kind> = []
         for el in page.elements {
             kinds.push(el.kind)
         }
-        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar, .Checkbox, .Toggle, .Radio, .Multiselect, .TextArea, .DecimalSlider, .RangeSlider, .DateInput, .Form, .DownloadButton, .Metric]
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar, .Checkbox, .Toggle, .Radio, .Multiselect, .TextArea, .DecimalSlider, .RangeSlider, .DateInput, .Form, .DownloadButton, .Metric, .AreaChart, .ScatterChart, .DataTable, .Image, .Json]
         for kind in expected {
             assert kinds.contains(kind)
         }
@@ -221,7 +293,7 @@ test "the gallery shows every kind of input and output" {
 }
 
 test "the gallery follows its inputs" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let input = scarlit.Input.empty()
             .with("text_input:Seller", "Grace")
             .with("number_input:Price per box", "2")
@@ -236,7 +308,7 @@ test "the gallery follows its inputs" {
 }
 
 test "the hello line shows only on the rerun the button's click caused" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let clicked = scarlit.draw_page(scarlit.Input.empty().clicking("button:Say hello"))
         let next = scarlit.draw_page(scarlit.Input.empty())
         assert clicked.elements.len() == next.elements.len() + 1
@@ -245,7 +317,7 @@ test "the hello line shows only on the rerun the button's click caused" {
 }
 
 test "the pie chart adds the months up by quarter" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let input = scarlit.Input.empty().with("slider:Months", "4").with("dropdown:Trend", "Rising")
         let pie = scarlit.draw_page(input).elements[11]
         assert pie.kind == .PieChart
@@ -255,7 +327,7 @@ test "the pie chart adds the months up by quarter" {
 }
 
 test "the more inputs section describes the order they pick" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let input = scarlit.Input.empty()
             .on("2026-12-29")
             .with("checkbox:Send by post", "true")
@@ -272,7 +344,7 @@ test "the more inputs section describes the order they pick" {
 }
 
 test "the form says who signed up only when it is sent" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let typed = scarlit.Input.empty().with("text_input:Email", "ada@example.com")
         let before = scarlit.draw_page(typed.clone())
         let after = scarlit.draw_page(typed.clicking("form_submit:Sign up"))
@@ -286,7 +358,7 @@ test "the form says who signed up only when it is sent" {
 }
 
 test "the click counter and the to-do list keep their state" {
-    provide { App } {
+    provide { std.sys.MemFs, App } {
         let milk: Vec<str> = ["Buy milk"]
         let clicked = scarlit.draw_page(scarlit.Input.empty().keeping("clicks", 2i64).clicking("button:Count a click"))
         assert clicked.state.get_cloned("clicks") == .Some("3")

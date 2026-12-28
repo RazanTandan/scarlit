@@ -1,0 +1,103 @@
+namespace scarlit
+
+priv fn people() -> Table {
+    Table { columns: ["Name", "Age"], rows: [["Ada", "36"], ["Alan", "41"]] }
+}
+
+priv fn single(ui: Ui) -> Element {
+    let page = ui.page()
+    assert page.elements.len() == 1
+    page.elements[0].clone()
+}
+
+test "a data table keeps its rows and how tall it gets" {
+    let ui = Ui.new(Input.empty())
+    ui.data_table(people(), height: 250)
+    let el = single(ui)
+    assert el.kind == .DataTable
+    assert el.columns == ["Name", "Age"]
+    assert el.rows.len() == 2
+    assert el.height == .Some(250)
+}
+
+test "a data table is at least 100 pixels tall, and 400 unless told" {
+    let low = Ui.new(Input.empty())
+    low.data_table(people(), height: 10)
+    assert single(low).height == .Some(100)
+    let plain = Ui.new(Input.empty())
+    plain.data_table(people())
+    assert single(plain).height == .Some(400)
+}
+
+test "a data table with a short row shows an error" {
+    let ui = Ui.new(Input.empty())
+    ui.data_table(Table { columns: ["Name", "Age"], rows: [["Ada"]] })
+    assert single(ui).text == "Row 1 of the table has 1 cells, but the table has 2 columns."
+}
+
+test "an image link is passed on as it is, with its caption and width" {
+    provide { std.sys.MemFs } {
+        let ui = Ui.new(Input.empty())
+        ui.image("https://example.com/cat.png", caption: "A cat", width: 200)
+        let el = single(ui)
+        assert el.kind == .Image
+        assert el.text == "https://example.com/cat.png"
+        assert el.label == "A cat"
+        assert el.width == .Some(200)
+    }
+}
+
+test "an image file travels inside a data URL" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("dot.png", std.bytes.of_str("abc"))?
+        let ui = Ui.new(Input.empty())
+        ui.image("dot.png")
+        let el = single(ui)
+        assert el.text == "data:image/png;base64,YWJj"
+        assert el.width == .None
+    }
+}
+
+test "a missing image or an unknown type shows an error" {
+    provide { std.sys.MemFs } {
+        let missing = Ui.new(Input.empty())
+        missing.image("gone.png")
+        assert single(missing).text == "There is no image gone.png in the app's folder."
+        std.sys.Fs.write("notes.txt", std.bytes.of_str("hi"))?
+        let text = Ui.new(Input.empty())
+        text.image("notes.txt")
+        assert single(text).text.contains("PNG, JPEG, GIF, WebP and SVG")
+    }
+}
+
+test "image types come from the extension, in any case" {
+    assert image_type("a/b/Photo.JPG")? == "image/jpeg"
+    assert image_type("logo.svg")? == "image/svg+xml"
+}
+
+@derive(std.Json)
+priv struct Reading {
+    city: str
+    values: Vec<i64>
+}
+
+test "any JSON type is shown as JSON, open unless told" {
+    let ui = Ui.new(Input.empty())
+    ui.json(Reading { city: "Oslo", values: [1, 2] })
+    let el = single(ui)
+    assert el.kind == .Json
+    assert el.text == r#"{"city":"Oslo","values":[1,2]}"#
+    assert el.collapsed == .None
+    let folded = Ui.new(Input.empty())
+    folded.json(Reading { city: "Oslo", values: [] }, expanded: false)
+    assert single(folded).collapsed == .Some(true)
+}
+
+test "JSON text is shown when valid and explained when not" {
+    let ok = Ui.new(Input.empty())
+    ok.json_text(r#"{"a": [1, true, null]}"#)
+    assert single(ok).text == r#"{"a": [1, true, null]}"#
+    let bad = Ui.new(Input.empty())
+    bad.json_text("{oops")
+    assert single(bad).kind == .Error
+}

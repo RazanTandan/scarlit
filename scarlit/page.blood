@@ -89,6 +89,11 @@ pub enum Kind {
     Form
     FormSubmit
     DownloadButton
+    AreaChart
+    ScatterChart
+    DataTable
+    Image
+    Json
 }
 
 /// One thing drawn on the page. Each kind uses only some fields; the rest keep their defaults.
@@ -122,6 +127,11 @@ pub enum Kind {
 /// | Form               | children                                             |
 /// | FormSubmit         | id, label                                            |
 /// | DownloadButton     | label, text (the file), file_name                    |
+/// | LineChart, BarChart, AreaChart with several series | labels, series; BarChart also stacked |
+/// | ScatterChart       | xs, values (y), labels (each point's group, or none), x_title, y_title |
+/// | DataTable          | columns, rows, height (most pixels before it scrolls)  |
+/// | Image              | text (an https link or a data: URL), label (caption), width (0: fit) |
+/// | Json               | text (JSON), collapsed                               |
 @derive(std.Json, Eq, Show)
 pub struct Element {
     pub kind: Kind
@@ -161,6 +171,27 @@ pub struct Element {
     /// For a download button: the name the file is saved as.
     @std.Json(omit_empty)
     pub file_name: str = ""
+    /// For a chart of several series: one per line, set of bars or area, in order.
+    @std.Json(omit_empty)
+    pub series: Vec<Series> = []
+    /// For a bar chart of several series: stack the bars instead of setting them side by side.
+    @std.Json(omit_empty)
+    pub stacked: Option<bool> = .None
+    /// For a scatter chart: each point's position along the bottom.
+    @std.Json(omit_empty)
+    pub xs: Vec<f64> = []
+    @std.Json(omit_empty)
+    pub x_title: str = ""
+    @std.Json(omit_empty)
+    pub y_title: str = ""
+    /// In pixels: the tallest a data table gets before it scrolls, and an image's width (0: fit the page).
+    @std.Json(omit_empty)
+    pub height: Option<i64> = .None
+    @std.Json(omit_empty)
+    pub width: Option<i64> = .None
+    /// For JSON: start with everything folded. Options here are left out of the JSON when not set.
+    @std.Json(omit_empty)
+    pub collapsed: Option<bool> = .None
 }
 
 /// What the app sends back: every element of the page, from top to bottom.
@@ -170,4 +201,11 @@ pub struct Page {
     /// The tab's state after this rerun. The browser keeps it and sends it back with the next rerun.
     @std.Json(omit_empty)
     pub state: Map<str, str> = []
+}
+
+/// A named list of numbers, one per label: one line, one set of bars or one area in a chart.
+@derive(std.Json, Eq, Show)
+pub struct Series {
+    pub name: str
+    pub values: Vec<f64>
 }

@@ -104,26 +104,60 @@ pub fn page_html() -> str {
   .sc-table table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
   .sc-table th, .sc-table td { border-bottom: 1px solid #d0d7de; padding: 0.35rem 0.75rem; text-align: left; }
   .sc-table th { border-bottom-width: 2px; }
+  /* Chart colours. One series takes the accent; several take the palette in this fixed order,
+     which stays easy to tell apart, also for colour-blind readers. */
+  :root { --sc-accent: #c92a2a; --sc-c1: #257de0; --sc-c2: #f47230; --sc-c3: #00b894; --sc-c4: #f2a600;
+          --sc-c5: #ee7fac; --sc-c6: #008a17; --sc-c7: #6a4ce2; --sc-c8: #ec4647; }
+  .sc-accent { fill: var(--sc-accent); stroke: var(--sc-accent); background: var(--sc-accent); }
+  .sc-c1 { fill: var(--sc-c1); stroke: var(--sc-c1); background: var(--sc-c1); }
+  .sc-c2 { fill: var(--sc-c2); stroke: var(--sc-c2); background: var(--sc-c2); }
+  .sc-c3 { fill: var(--sc-c3); stroke: var(--sc-c3); background: var(--sc-c3); }
+  .sc-c4 { fill: var(--sc-c4); stroke: var(--sc-c4); background: var(--sc-c4); }
+  .sc-c5 { fill: var(--sc-c5); stroke: var(--sc-c5); background: var(--sc-c5); }
+  .sc-c6 { fill: var(--sc-c6); stroke: var(--sc-c6); background: var(--sc-c6); }
+  .sc-c7 { fill: var(--sc-c7); stroke: var(--sc-c7); background: var(--sc-c7); }
+  .sc-c8 { fill: var(--sc-c8); stroke: var(--sc-c8); background: var(--sc-c8); }
   .sc-chart { width: 100%; height: auto; display: block; }
   .sc-chart .sc-axis { stroke: #8c959f; stroke-width: 1; }
-  .sc-chart .sc-line { fill: none; stroke: #c92a2a; stroke-width: 2; }
-  .sc-chart .sc-dot { fill: #c92a2a; }
+  .sc-chart .sc-grid { stroke: #eaeef2; stroke-width: 1; }
+  .sc-chart .sc-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+  .sc-chart .sc-dot, .sc-chart .sc-point { stroke: #fff; stroke-width: 1.5; }
+  .sc-chart .sc-area { stroke: none; fill-opacity: 0.15; }
+  .sc-chart .sc-area.sc-solid { fill-opacity: 0.8; }
   .sc-chart text { font-size: 12px; fill: #57606a; }
   .sc-chart .sc-name { font-size: 13px; fill: #1f2328; }
-  .sc-chart .sc-bar { fill: #c92a2a; }
-  .sc-chart .sc-hit { fill: transparent; }
+  .sc-chart .sc-bar { stroke: none; }
+  .sc-chart .sc-bar.sc-stacked { stroke: #fff; stroke-width: 1; }
+  .sc-chart .sc-hit { fill: transparent; stroke: none; }
   .sc-chart .sc-row:hover .sc-hit { fill: #f6f8fa; }
+  .sc-chart .sc-guide { stroke: #8c959f; stroke-width: 1; visibility: hidden; }
+  .sc-chart .sc-col:hover .sc-guide { visibility: visible; }
+  .sc-chart .sc-point:hover { stroke: #1f2328; }
   .sc-chart .sc-slice { stroke: #fff; stroke-width: 2; }
   .sc-chart .sc-slice:hover, .sc-chart .sc-key:hover rect { opacity: 0.8; }
-  /* Pie slice colours, in a fixed order that stays easy to tell apart, also for colour-blind readers. */
-  .sc-chart .sc-fill-1 { fill: #257de0; }
-  .sc-chart .sc-fill-2 { fill: #f47230; }
-  .sc-chart .sc-fill-3 { fill: #00b894; }
-  .sc-chart .sc-fill-4 { fill: #f2a600; }
-  .sc-chart .sc-fill-5 { fill: #ee7fac; }
-  .sc-chart .sc-fill-6 { fill: #008a17; }
-  .sc-chart .sc-fill-7 { fill: #6a4ce2; }
-  .sc-chart .sc-fill-8 { fill: #ec4647; }
+  .sc-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.875rem; color: #57606a; margin-bottom: 0.25rem; }
+  .sc-legend > span { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .sc-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+  .sc-datatable .sc-scroll { overflow: auto; border: 1px solid #d0d7de; border-radius: 6px; }
+  .sc-datatable table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .sc-datatable th, .sc-datatable td { border-bottom: 1px solid #eaeef2; padding: 0.3rem 0.75rem; text-align: left; white-space: nowrap; }
+  .sc-datatable th { position: sticky; top: 0; background: #f6f8fa; border-bottom: 1px solid #d0d7de; padding: 0; }
+  .sc-el.sc-datatable th button { all: unset; box-sizing: border-box; width: 100%; padding: 0.3rem 0.75rem; cursor: pointer; font-weight: 600; }
+  .sc-el.sc-datatable th button:focus-visible { outline: 2px solid #c92a2a; outline-offset: -2px; }
+  .sc-datatable .sc-num { text-align: right; }
+  .sc-datatable .sc-num button { text-align: right; }
+  .sc-datatable tbody tr:hover { background: #f6f8fa; }
+  .sc-image figure { margin: 0; }
+  .sc-image img { max-width: 100%; height: auto; display: block; border-radius: 4px; }
+  .sc-image figcaption { font-size: 0.875rem; color: #57606a; margin-top: 0.25rem; }
+  .sc-json { font-family: ui-monospace, monospace; font-size: 0.875rem; background: #f6f8fa; border-radius: 6px; padding: 0.5rem 0.75rem; overflow-x: auto; }
+  .sc-json details > div, .sc-json .sc-json-inner { padding-left: 1.25rem; }
+  .sc-json summary { cursor: pointer; }
+  .sc-json .sc-json-key { color: #1f2328; }
+  .sc-json .sc-json-string { color: #0a3069; }
+  .sc-json .sc-json-number { color: #0550ae; }
+  .sc-json .sc-json-literal { color: #cf222e; }
+  .sc-json .sc-json-count { color: #57606a; }
   #sc-status { position: fixed; top: 0.75rem; right: 0.75rem; background: #fff8c5; border: 1px solid #d4a72c;
                border-radius: 6px; padding: 0.25rem 0.75rem; font-size: 0.875rem; }
   #sc-status:empty { display: none; }
@@ -245,7 +279,12 @@ pub fn page_html() -> str {
     DateInput: { make: makeDateInput, update: updateDateInput },
     Form: { make: addClass("sc-form"), update: drawChildren },
     FormSubmit: { make: child("button"), update: updateFormSubmit },
-    DownloadButton: { make: child("button"), update: updateDownloadButton }
+    DownloadButton: { make: child("button"), update: updateDownloadButton },
+    AreaChart: { make: function () {}, update: updateAreaChart },
+    ScatterChart: { make: function () {}, update: updateScatterChart },
+    DataTable: { make: makeDataTable, update: updateDataTable },
+    Image: { make: makeImage, update: updateImage },
+    Json: { make: addClass("sc-json"), update: updateJson }
   };
   var unknown = { make: child("p"), update: function (node, el) {
     node.firstChild.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
@@ -497,72 +536,216 @@ pub fn page_html() -> str {
     return parent;
   }
 
-  // Draws the values as a line, evenly spaced from left to right, as SVG.
-  // The left axis shows the lowest and highest value; the bottom shows up to 8 labels.
-  function updateLineChart(node, el) {
-    var labels = el.labels || [], ys = el.values || [];
-    var width = 640, height = 280, left = 64, right = 16, top = 12, bottom = 36;
-    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
-                             "aria-label": "Line chart of " + ys.length + " values" });
-    node.replaceChildren(chart);
-    if (ys.length === 0) {
-      chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
-      return;
-    }
-    var low = ys.reduce(function (a, b) { return Math.min(a, b); });
-    var high = ys.reduce(function (a, b) { return Math.max(a, b); });
-    if (low === high) { low -= 1; high += 1; }
-    function x(i) { return ys.length === 1 ? (left + width - right) / 2 : left + i * (width - left - right) / (ys.length - 1); }
-    function y(v) { return top + (high - v) * (height - top - bottom) / (high - low); }
+  // Charts. A chart of one series is drawn in the accent colour; several series take the
+  // palette's colours in order, get a legend, and keep their colour whatever else changes.
 
-    chart.appendChild(svg("line", { x1: left, y1: top, x2: left, y2: height - bottom, "class": "sc-axis" }));
-    chart.appendChild(svg("line", { x1: left, y1: height - bottom, x2: width - right, y2: height - bottom, "class": "sc-axis" }));
-    chart.appendChild(svgText(left - 8, y(high) + 4, number(high), "end"));
-    chart.appendChild(svgText(left - 8, y(low) + 4, number(low), "end"));
-    var step = Math.ceil(labels.length / 8);
-    for (var i = 0; i < labels.length; i += step) {
-      chart.appendChild(svgText(x(i), height - bottom + 18, labels[i], "middle"));
-    }
-    chart.appendChild(svg("polyline", { points: ys.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), "class": "sc-line" }));
-    ys.forEach(function (v, i) {
-      var dot = svg("circle", { cx: x(i), cy: y(v), r: 3.5, "class": "sc-dot" });
-      dot.appendChild(tooltip(labels[i] + ": " + number(v)));
-      chart.appendChild(dot);
+  // The series of a chart: its `series`, or its `values` as one unnamed series.
+  function seriesOf(el) {
+    return el.series && el.series.length ? el.series : [{ name: "", values: el.values || [] }];
+  }
+
+  // The colour class of series `i`, or the accent colour when there is only one series.
+  function colourOf(i, count) { return count > 1 ? "sc-c" + (i % 8 + 1) : "sc-accent"; }
+
+  // A row of colour swatches and names above a chart, so no series is told apart by colour alone.
+  function legend(names) {
+    var box = document.createElement("div");
+    box.className = "sc-legend";
+    names.forEach(function (name, i) {
+      var item = box.appendChild(document.createElement("span"));
+      item.appendChild(document.createElement("span")).className = "sc-swatch " + colourOf(i, names.length);
+      item.appendChild(document.createTextNode(name));
+    });
+    return box;
+  }
+
+  // Round steps for an axis from low to high: about five of them, at 1, 2 or 5 times a power of ten.
+  function ticks(low, high) {
+    if (low === high) { low -= 1; high += 1; }
+    var rough = (high - low) / 5, power = Math.pow(10, Math.floor(Math.log10(rough)));
+    var step = [1, 2, 5, 10].map(function (m) { return m * power; }).find(function (s) { return s >= rough; });
+    var first = Math.floor(low / step) * step, last = Math.ceil(high / step) * step, list = [];
+    for (var v = first; v <= last + step / 2; v += step) { list.push(Number(v.toPrecision(12))); }
+    return { low: first, high: last, list: list };
+  }
+
+  // A blank chart of the given size, with its accessible name.
+  function chartSvg(width, height, words) {
+    return svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img", "aria-label": words });
+  }
+
+  // Draws a chart's left axis: light grid lines at each tick, with their numbers.
+  function valueAxis(chart, scale, y, left, right) {
+    scale.list.forEach(function (v) {
+      chart.appendChild(svg("line", { x1: left, y1: y(v), x2: right, y2: y(v), "class": v === 0 ? "sc-axis" : "sc-grid" }));
+      chart.appendChild(svgText(left - 8, y(v) + 4, number(v), "end"));
     });
   }
 
-  // Draws one horizontal bar per value, top to bottom in the order given, as SVG.
-  // Names sit on the left, each value at the end of its bar, and bars grow from a zero line.
+  function updateLineChart(node, el) { drawLines(node, el, false); }
+  function updateAreaChart(node, el) { drawLines(node, el, true); }
+
+  // Draws lines (or filled areas) evenly spaced from left to right, one per series. Stacked areas
+  // sit on top of each other. Hovering anywhere above a label shows every series' value there.
+  function drawLines(node, el, area) {
+    var labels = el.labels || [], all = seriesOf(el), count = all.length, stacked = area && !!el.stacked;
+    var points = labels.length;
+    var named = count > 1 && count <= 4 && !area;
+    var width = 640, height = 280, left = 64, right = named ? 104 : 16, top = 12, bottom = 36;
+    var chart = chartSvg(width, height, (area ? "Area" : "Line") + " chart of " + count + " series and " + points + " labels");
+    node.replaceChildren();
+    if (count > 1) { node.appendChild(legend(all.map(function (s) { return s.name; }))); }
+    node.appendChild(chart);
+    if (points === 0) {
+      chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
+      return;
+    }
+    // Each series' line: its own values, or for stacked areas the running total up to it.
+    var under = labels.map(function () { return 0; });
+    var lines = all.map(function (s) {
+      var floor = under.slice();
+      var line = s.values.map(function (v, i) { return stacked ? floor[i] + v : v; });
+      if (stacked) { under = line; }
+      return { floor: stacked ? floor : labels.map(function () { return 0; }), line: line };
+    });
+    var flat = [].concat.apply(area ? [0] : [], lines.map(function (l) { return l.line; }));
+    var scale = ticks(Math.min.apply(null, flat), Math.max.apply(null, flat));
+    function x(i) { return points === 1 ? (left + width - right) / 2 : left + i * (width - left - right) / (points - 1); }
+    function y(v) { return top + (scale.high - v) * (height - top - bottom) / (scale.high - scale.low); }
+
+    valueAxis(chart, scale, y, left, width - right);
+    var step = Math.ceil(points / 8);
+    for (var i = 0; i < points; i += step) {
+      chart.appendChild(svgText(x(i), height - bottom + 18, labels[i], "middle"));
+    }
+    lines.forEach(function (l, s) {
+      var colour = colourOf(s, count);
+      var along = l.line.map(function (v, i) { return x(i) + "," + y(v); });
+      if (area) {
+        var back = l.floor.map(function (v, i) { return x(i) + "," + y(v); }).reverse();
+        chart.appendChild(svg("polygon", { points: along.concat(back).join(" "), "class": "sc-area " + (stacked ? "sc-solid " : "") + colour }));
+      }
+      chart.appendChild(svg("polyline", { points: along.join(" "), "class": "sc-line " + colour }));
+      if (points <= 40) {
+        l.line.forEach(function (v, i) { chart.appendChild(svg("circle", { cx: x(i), cy: y(v), r: 4, "class": "sc-dot " + colour })); });
+      }
+    });
+    if (named) { endLabels(chart, all, lines.map(function (l) { return y(l.line[points - 1]); }), width - right + 8); }
+    hoverColumns(chart, labels, all, x, top, height - bottom);
+  }
+
+  // Names each line at its right end, nudged apart so no two names overlap.
+  function endLabels(chart, all, ends, x) {
+    var order = ends.map(function (y, i) { return { y: y, i: i }; }).sort(function (a, b) { return a.y - b.y; });
+    for (var k = 1; k < order.length; k++) { order[k].y = Math.max(order[k].y, order[k - 1].y + 15); }
+    order.forEach(function (o) {
+      var name = svgText(x, o.y + 4, all[o.i].name, "start");
+      name.setAttribute("class", "sc-name");
+      chart.appendChild(name);
+    });
+  }
+
+  // One invisible column per label: hovering it shows a guide line and every series' value there.
+  function hoverColumns(chart, labels, all, x, top, bottom) {
+    var half = labels.length > 1 ? (x(1) - x(0)) / 2 : 20;
+    labels.forEach(function (label, i) {
+      var column = svg("g", { "class": "sc-col" });
+      column.appendChild(svg("rect", { x: x(i) - half, y: top, width: half * 2, height: bottom - top, "class": "sc-hit" }));
+      column.appendChild(svg("line", { x1: x(i), y1: top, x2: x(i), y2: bottom, "class": "sc-guide" }));
+      column.appendChild(tooltip([label].concat(all.map(function (s) {
+        return (s.name ? s.name + ": " : "") + number(s.values[i]);
+      })).join("\n")));
+      chart.appendChild(column);
+    });
+  }
+
+  // Draws horizontal bars, top to bottom in the order given: for each label, one bar per series
+  // side by side, or stacked end to end. Names sit on the left and values at the bars' ends.
   function updateBarChart(node, el) {
-    var labels = el.labels || [], xs = el.values || [];
+    var labels = el.labels || [], all = seriesOf(el), count = all.length, stacked = !!el.stacked;
     var names = labels.map(function (name) { return name.length > 28 ? name.slice(0, 27) + "\u2026" : name; });
     var longest = names.reduce(function (a, name) { return Math.max(a, name.length); }, 0);
-    var row = 26, bar = 18, top = 8, width = 640, right = 64;
+    var bar = 18, gap = 2, lanes = stacked ? 1 : count, row = lanes * bar + (lanes - 1) * gap + 8;
+    var top = 8, width = 640, right = 64;
     var left = Math.min(220, Math.max(48, longest * 7 + 16));
-    var height = top * 2 + Math.max(1, xs.length) * row;
-    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
-                             "aria-label": "Bar chart of " + xs.length + " values" });
-    node.replaceChildren(chart);
-    if (xs.length === 0) {
+    var height = top * 2 + Math.max(1, labels.length) * row;
+    var chart = chartSvg(width, height, "Bar chart of " + count + " series and " + labels.length + " labels");
+    node.replaceChildren();
+    if (count > 1) { node.appendChild(legend(all.map(function (s) { return s.name; }))); }
+    node.appendChild(chart);
+    if (labels.length === 0) {
       chart.appendChild(svgText(width / 2, height / 2 + 4, "No data", "middle"));
       return;
     }
-    var low = Math.min(0, Math.min.apply(null, xs)), high = Math.max(0, Math.max.apply(null, xs));
+    var ends = [0];
+    labels.forEach(function (_, i) {
+      var total = 0;
+      all.forEach(function (s) { total += s.values[i]; ends.push(stacked ? total : s.values[i]); });
+    });
+    var low = Math.min.apply(null, ends), high = Math.max.apply(null, ends);
     if (low === high) { high = 1; }
     function x(v) { return left + (v - low) * (width - left - right) / (high - low); }
 
-    xs.forEach(function (v, i) {
-      var y = top + i * row, group = svg("g", { "class": "sc-row" });
+    labels.forEach(function (label, i) {
+      var y = top + i * row, group = svg("g", { "class": "sc-row" }), start = 0;
       group.appendChild(svg("rect", { x: 0, y: y, width: width, height: row, "class": "sc-hit" }));
       var name = svgText(left - 8, y + row / 2 + 4, names[i], "end");
       name.setAttribute("class", "sc-name");
       group.appendChild(name);
-      if (v !== 0) { group.appendChild(svg("path", { d: barPath(x(0), x(v), y + (row - bar) / 2, bar), "class": "sc-bar" })); }
-      group.appendChild(svgText(v < 0 ? x(v) - 6 : x(v) + 6, y + row / 2 + 4, number(v), v < 0 ? "end" : "start"));
-      group.appendChild(tooltip(labels[i] + ": " + number(v)));
+      all.forEach(function (s, k) {
+        var v = s.values[i], from = stacked ? start : 0, to = from + v;
+        var lane = stacked ? 0 : k, barTop = y + 4 + lane * (bar + gap);
+        if (v !== 0) {
+          var shape = stacked
+            ? svg("rect", { x: Math.min(x(from), x(to)), y: barTop, width: Math.abs(x(to) - x(from)), height: bar, "class": "sc-bar sc-stacked " + colourOf(k, count) })
+            : svg("path", { d: barPath(x(0), x(v), barTop, bar), "class": "sc-bar " + colourOf(k, count) });
+          shape.appendChild(tooltip(label + (s.name ? ", " + s.name : "") + ": " + number(v)));
+          group.appendChild(shape);
+        }
+        if (!stacked) { group.appendChild(svgText(v < 0 ? x(v) - 6 : x(v) + 6, barTop + bar / 2 + 4, number(v), v < 0 ? "end" : "start")); }
+        start = to;
+      });
+      if (stacked) { group.appendChild(svgText(x(start) + 6, y + row / 2 + 4, number(start), "start")); }
       chart.appendChild(group);
     });
     chart.appendChild(svg("line", { x1: x(0), y1: top, x2: x(0), y2: height - top, "class": "sc-axis" }));
+  }
+
+  // Draws one dot per point, coloured by group if the points have groups, with grids on both axes.
+  function updateScatterChart(node, el) {
+    var xs = el.xs || [], ys = el.values || [], groups = el.labels || [];
+    var names = groups.filter(function (g, i) { return groups.indexOf(g) === i; });
+    var width = 640, height = 320, left = 64, right = 16, top = 12, bottom = el.x_title ? 52 : 36;
+    var chart = chartSvg(width, height, "Scatter chart of " + xs.length + " points");
+    node.replaceChildren();
+    if (names.length > 1) { node.appendChild(legend(names)); }
+    node.appendChild(chart);
+    if (xs.length === 0) {
+      chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
+      return;
+    }
+    var across = ticks(Math.min.apply(null, xs), Math.max.apply(null, xs));
+    var up = ticks(Math.min.apply(null, ys), Math.max.apply(null, ys));
+    function x(v) { return left + (v - across.low) * (width - left - right) / (across.high - across.low); }
+    function y(v) { return top + (up.high - v) * (height - top - bottom) / (up.high - up.low); }
+
+    valueAxis(chart, up, y, left, width - right);
+    across.list.forEach(function (v) {
+      chart.appendChild(svg("line", { x1: x(v), y1: top, x2: x(v), y2: height - bottom, "class": "sc-grid" }));
+      chart.appendChild(svgText(x(v), height - bottom + 18, number(v), "middle"));
+    });
+    if (el.x_title) { chart.appendChild(svgText((left + width - right) / 2, height - 8, el.x_title, "middle")); }
+    if (el.y_title) {
+      var title = svgText(14, (top + height - bottom) / 2, el.y_title, "middle");
+      title.setAttribute("transform", "rotate(-90 14 " + (top + height - bottom) / 2 + ")");
+      chart.appendChild(title);
+    }
+    xs.forEach(function (v, i) {
+      var group = groups.length ? groups[i] : "";
+      var dot = svg("circle", { cx: x(v), cy: y(ys[i]), r: 4.5, "class": "sc-point " + colourOf(names.indexOf(group), names.length) });
+      dot.appendChild(tooltip((group ? group + "\n" : "") + (el.x_title || "x") + ": " + number(v) + "\n" + (el.y_title || "y") + ": " + number(ys[i])));
+      chart.appendChild(dot);
+    });
   }
 
   // A bar from x0 (the zero line, square) to x1 (the value, with rounded corners).
@@ -587,7 +770,7 @@ pub fn page_html() -> str {
     }
     var angle = -Math.PI / 2, keyTop = height / 2 - parts.length * key / 2;
     parts.forEach(function (v, i) {
-      var colour = "sc-fill-" + (i + 1), share = (v / total * 100).toFixed(1) + "%";
+      var colour = "sc-c" + (i + 1), share = (v / total * 100).toFixed(1) + "%";
       var words = labels[i] + ": " + number(v) + " (" + share + ")";
       if (v > 0) {
         var slice = slicePath(cx, cy, r, angle, angle + v / total * 2 * Math.PI);
@@ -613,6 +796,143 @@ pub fn page_html() -> str {
     var large = b - a > Math.PI ? 1 : 0;
     return svg("path", { d: "M" + cx + "," + cy + " L" + (cx + r * Math.cos(a)) + "," + (cy + r * Math.sin(a)) +
                             " A" + r + "," + r + " 0 " + large + " 1 " + (cx + r * Math.cos(b)) + "," + (cy + r * Math.sin(b)) + " Z" });
+  }
+
+  // A data table: sorted by clicking a column's name (up, down, then as given), scrolled inside
+  // its box with the names kept in view. The chosen order stays when the page reruns.
+  function makeDataTable(node) {
+    node.className += " sc-datatable";
+    node.appendChild(document.createElement("div")).className = "sc-scroll";
+    node.appendChild(document.createElement("p")).className = "sc-caption";
+    node.scSort = { column: "", down: false };
+  }
+
+  function updateDataTable(node, el) {
+    node.scTable = el;
+    var columns = el.columns || [];
+    if (columns.indexOf(node.scSort.column) < 0) { node.scSort = { column: "", down: false }; }
+    node.firstChild.style.maxHeight = (el.height || 400) + "px";
+    var count = (el.rows || []).length;
+    node.lastChild.textContent = count + (count === 1 ? " row" : " rows");
+    drawDataTable(node);
+  }
+
+  function drawDataTable(node) {
+    var el = node.scTable, columns = el.columns || [], sort = node.scSort;
+    var numeric = columns.map(function (_, c) { return isNumberColumn(el.rows || [], c); });
+    var rows = sortedRows(el.rows || [], columns.indexOf(sort.column), sort.down, numeric);
+    var table = document.createElement("table");
+    var head = table.createTHead().insertRow();
+    columns.forEach(function (name, c) {
+      var th = head.appendChild(document.createElement("th"));
+      var chosen = sort.column === name;
+      th.className = numeric[c] ? "sc-num" : "";
+      th.setAttribute("aria-sort", chosen ? (sort.down ? "descending" : "ascending") : "none");
+      var button = th.appendChild(document.createElement("button"));
+      button.type = "button";
+      button.textContent = name + (chosen ? (sort.down ? " \u2193" : " \u2191") : "");
+      button.addEventListener("click", function () {
+        node.scSort = !chosen ? { column: name, down: false } : sort.down ? { column: "", down: false } : { column: name, down: true };
+        drawDataTable(node);
+      });
+    });
+    var body = table.createTBody();
+    rows.forEach(function (row) {
+      var tr = body.insertRow();
+      row.forEach(function (cell, c) {
+        var td = tr.insertCell();
+        td.textContent = cell;
+        if (numeric[c]) { td.className = "sc-num"; }
+      });
+    });
+    node.firstChild.replaceChildren(table);
+  }
+
+  // A column of numbers: every cell that is not blank reads as a number, and at least one is not blank.
+  function isNumberColumn(rows, c) {
+    var any = false;
+    for (var i = 0; i < rows.length; i++) {
+      var cell = rows[i][c].trim();
+      if (cell === "") { continue; }
+      if (!isFinite(Number(cell.replace(/,/g, "")))) { return false; }
+      any = true;
+    }
+    return any;
+  }
+
+  // The rows in order of column `c` (numbers as numbers, text as a reader expects: "a2" before "a10"),
+  // or as given when `c` is -1. Blank cells go last either way.
+  function sortedRows(rows, c, down, numeric) {
+    if (c < 0) { return rows; }
+    var text = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    return rows.slice().sort(function (a, b) {
+      var x = a[c].trim(), y = b[c].trim();
+      if (x === "" || y === "") { return (x === "") - (y === ""); }
+      var order = numeric[c] ? Number(x.replace(/,/g, "")) - Number(y.replace(/,/g, "")) : text.compare(x, y);
+      return down ? -order : order;
+    });
+  }
+
+  // An image with its caption. Only web links and data: images are shown, so an app cannot
+  // point the page at anything else.
+  function makeImage(node) {
+    node.className += " sc-image";
+    var figure = node.appendChild(document.createElement("figure"));
+    figure.appendChild(document.createElement("img"));
+    figure.appendChild(document.createElement("figcaption"));
+  }
+
+  function updateImage(node, el) {
+    var img = node.querySelector("img"), source = el.text || "";
+    var safe = /^(https?:\/\/|data:image\/(png|jpeg|gif|webp|svg\+xml);base64,)/i.test(source);
+    if (safe && img.getAttribute("src") !== source) { img.setAttribute("src", source); }
+    if (!safe) { img.removeAttribute("src"); }
+    img.alt = el.label || "";
+    img.style.width = el.width ? el.width + "px" : "";
+    node.querySelector("figcaption").textContent = el.label || "";
+  }
+
+  // JSON as a tree: each object and list folds. Redrawn only when the JSON changes, so what the
+  // reader opened or closed stays as it was.
+  function updateJson(node, el) {
+    var key = (el.collapsed ? "closed:" : "open:") + (el.text || "");
+    if (node.scJson === key) { return; }
+    node.scJson = key;
+    var value;
+    try { value = JSON.parse(el.text || "null"); } catch (e) { node.textContent = el.text || ""; return; }
+    node.replaceChildren(jsonNode(null, value, !el.collapsed));
+  }
+
+  function jsonNode(name, value, open) {
+    var nested = value !== null && typeof value === "object";
+    if (!nested) {
+      var line = document.createElement("div");
+      if (name !== null) { line.appendChild(jsonKey(name)); }
+      var shown = line.appendChild(document.createElement("span"));
+      shown.className = typeof value === "string" ? "sc-json-string" : typeof value === "number" ? "sc-json-number" : "sc-json-literal";
+      shown.textContent = JSON.stringify(value);
+      return line;
+    }
+    var list = Array.isArray(value), keys = list ? value.map(function (_, i) { return i; }) : Object.keys(value);
+    var box = document.createElement("details");
+    box.open = open;
+    var summary = box.appendChild(document.createElement("summary"));
+    if (name !== null) { summary.appendChild(jsonKey(name)); }
+    summary.appendChild(document.createTextNode(list ? "[" : "{"));
+    var count = summary.appendChild(document.createElement("span"));
+    count.className = "sc-json-count";
+    count.textContent = " " + keys.length + (list ? (keys.length === 1 ? " item " : " items ") : (keys.length === 1 ? " key " : " keys "));
+    summary.appendChild(document.createTextNode(list ? "]" : "}"));
+    var inner = box.appendChild(document.createElement("div"));
+    keys.forEach(function (k) { inner.appendChild(jsonNode(k, value[k], open)); });
+    return box;
+  }
+
+  function jsonKey(name) {
+    var key = document.createElement("span");
+    key.className = "sc-json-key";
+    key.textContent = (typeof name === "number" ? name : JSON.stringify(name)) + ": ";
+    return key;
   }
 
   // A hover tooltip for an SVG shape.

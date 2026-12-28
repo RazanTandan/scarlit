@@ -1,0 +1,103 @@
+namespace scarlit
+
+// Data to look at: a table the reader can sort and scroll, images, and JSON.
+
+/// How tall `ui.data_table` gets.
+pub struct DataTableSettings {
+    /// The most pixels the table takes up before it scrolls. Its header stays in view.
+    pub height: i64 = 400
+}
+
+/// Shows a table the reader can sort, by clicking a column's name, and scroll. Columns of numbers
+/// sort as numbers and line up on the right. Use `ui.table` for a small table that never scrolls.
+pub fn Ui.data_table(mut ui: Ui, table: Table, settings: DataTableSettings = DataTableSettings {}) {
+    let problem = table_problem(table)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    let height = if settings.height < 100 { 100 } else { settings.height }
+    ui.page.elements.push(Element { kind: .DataTable, columns: table.columns.clone(), rows: table.rows.clone(), height: .Some(height) })
+}
+
+/// The caption and size of an image.
+pub struct ImageSettings {
+    /// Shown under the image, and read out by screen readers.
+    pub caption: str = ""
+    /// In pixels. 0 fits the image to the page, but never wider than it is.
+    pub width: i64 = 0
+}
+
+/// The largest image file `ui.image` shows. The image travels to the browser with every rerun.
+pub const LARGEST_IMAGE_BYTES: u64 = 10 * 1024 * 1024
+
+/// Shows an image: an `https://` (or `http://`) link, or a PNG, JPEG, GIF, WebP or SVG file.
+/// A relative path is read from the app's folder. If the file cannot be shown, says why instead.
+pub fn Ui.image(mut ui: Ui, source: str, settings: ImageSettings = ImageSettings {}) needs { std.sys.Fs } {
+    let url = image_url(source) catch {
+        LoadError { message } => {
+            ui.error(message)
+            return
+        }
+    }
+    let el = Element { kind: .Image, text: url, label: settings.caption.clone() }
+    if settings.width > 0 { el.width = .Some(settings.width) }
+    ui.page.elements.push(el)
+}
+
+/// The image as something the browser can show: the link as it is, or the file inside a `data:` URL.
+priv fn image_url(source: str) -> str needs { std.sys.Fs } fails { LoadError } {
+    if source.starts_with("https://") || source.starts_with("http://") { return source.clone() }
+    let mime = image_type(source)?
+    let size = std.sys.Fs.stat(source) catch {
+        std.sys.IoError { .. } => fail LoadError { message: "There is no image $source in the app's folder." }
+    }
+    if size.len > LARGEST_IMAGE_BYTES {
+        fail LoadError { message: "The image $source is ${size.len / 1024 / 1024} MB. ui.image shows files up to 10 MB: make it smaller." }
+    }
+    let bytes = std.sys.Fs.read(source) catch {
+        std.sys.IoError { .. } => fail LoadError { message: "Could not read the image $source." }
+    }
+    "data:$mime;base64,${std.enc.base64_str(bytes.view_of(), .Standard)}"
+}
+
+/// The media type of an image file, from its extension.
+pub fn image_type(path: str) -> str fails { LoadError } {
+    let ext = (std.path.extension(path) ?? "").lower()
+    match ext {
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "gif" => "image/gif"
+        "webp" => "image/webp"
+        "svg" => "image/svg+xml"
+        _ => fail LoadError { message: "ui.image shows PNG, JPEG, GIF, WebP and SVG files, and $path is none of those." }
+    }
+}
+
+/// How `ui.json` starts.
+pub struct JsonSettings {
+    /// Start with every object and list open. When false, the reader opens them one by one.
+    pub expanded: bool = true
+}
+
+/// Shows any value with `@derive(std.Json)` as JSON, as a tree the reader can fold.
+pub fn Ui.json<T: std.Json>(mut ui: Ui, value: T, settings: JsonSettings = JsonSettings {}) {
+    ui.json_element(std.json.encode(value), settings.expanded)
+}
+
+/// Shows JSON text as a tree the reader can fold. If it is not valid JSON, says so instead.
+pub fn Ui.json_text(mut ui: Ui, text: str, settings: JsonSettings = JsonSettings {}) {
+    let _ = std.json.decode<std.json.Value>(text) catch {
+        std.json.Bad { .. } => {
+            ui.error("ui.json_text was given text that is not valid JSON.")
+            return
+        }
+    }
+    ui.json_element(text.clone(), settings.expanded)
+}
+
+priv fn Ui.json_element(mut ui: Ui, text: str, expanded: bool) {
+    let el = Element { kind: .Json, text: text.clone() }
+    if !expanded { el.collapsed = .Some(true) }
+    ui.page.elements.push(el)
+}

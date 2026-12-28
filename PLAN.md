@@ -285,3 +285,26 @@ every function. Each phase ends with a working demo and waits for approval.
 - **Checked in a real browser:** the gallery's click counter and to-do list (11 checks), including state
   surviving a rebuild in the middle of the run and a reload starting fresh. By hand on a test app: a crash,
   recovery, a timeout, a data file change and debug output.
+
+## Phase 9 notes (2026-12-29)
+
+- **Several series are one more field.** `Element.series` holds `Series { name, values }`; a chart of one
+  series still sends `values`, so the single-series charts and their JSON did not change. The page draws
+  every line, area and bar chart from the same code. One series takes the accent colour; several take the
+  8 palette colours in order (the pie chart's, now CSS variables), get a legend, and lines of 2 to 4 series
+  are also named at their ends, nudged apart so names never overlap.
+- **Charts got real axes:** round ticks (1, 2 or 5 times a power of ten) with light grid lines. Hovering a
+  line or area chart shows a guide line and every series' value at that label.
+- **Stacked charts refuse negative values** with an error, because a stack with negative parts misleads.
+- **The data table sorts and scrolls in the page**, without a rerun: up, down, then back as given. A column
+  is numbers when every cell that is not blank reads as one; text sorts with "a2" before "a10". The order
+  stays when the page reruns.
+- **Images travel inside the page** as `data:` URLs, read by the library (it already has `Fs`), so the
+  server serves no files. The page shows only `https:`/`http:` links and `data:image/...` URLs. SVG is safe
+  in an `<img>`: it cannot run scripts there.
+- **JSON is a folding tree**, built with `textContent` only. It is redrawn only when the JSON changes, so
+  what the reader folded stays folded.
+- **Blood:** `omit_empty` works only on text, lists, maps and `Option`, so the new flags and sizes are
+  `Option<bool>` and `Option<i64>`, set only when used.
+- **Checked in a real browser:** 21 checks on the gallery's new section, including sorting, a sort that
+  survives a rerun, the image loading, and no script errors.

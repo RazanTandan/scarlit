@@ -115,9 +115,24 @@ Every input takes `key:` too, to tell apart two inputs with the same label.
 | `ui.success(message)`, `ui.info(message)`, `ui.warning(message)` | A message in a green, blue or yellow box |
 | `ui.error(message)` | A message in a red box |
 | `ui.table(table)` | A `scarlit.Table` of columns and rows |
+| `ui.data_table(table, height: 400)` | A table the reader sorts by clicking a column's name, scrolling past `height` pixels. Number columns sort as numbers |
+| `ui.image("photo.png", caption: "...", width: 300)` | A PNG, JPEG, GIF, WebP or SVG file from the app's folder (up to 10 MB), or an `https://` link |
+| `ui.json(value)`, `ui.json_text(text)` | Any `@derive(std.Json)` value, or JSON text, as a tree that folds. `expanded: false` starts it folded |
+
+| Charts | Shows |
+|---|---|
 | `ui.line_chart(labels, values)` | One point per value, labelled along the bottom |
+| `ui.area_chart(labels, values)` | The same, with the area under the line filled |
 | `ui.bar_chart(labels, values)` | One horizontal bar per value, named on the left, in the order given |
 | `ui.pie_chart(labels, values)` | One slice per value (at most 8, none negative), with a legend of values and shares |
+| `ui.line_chart_series(labels, series)` | One line per `scarlit.Series { name, values }`, named in a legend and at the lines' ends |
+| `ui.area_chart_series(labels, series)` | The series stacked, so the top edge is their total |
+| `ui.bar_chart_series(labels, series, stacked: true)` | One bar per series for each label, side by side or stacked |
+| `ui.scatter_chart(x, y, x_title: "Rain", y_title: "AQI", groups: cities)` | One dot per point, coloured by group when `groups:` names one per point |
+
+A chart shows at most 8 series or groups, each in its own colour from a palette that stays easy to
+tell apart for colour-blind readers. Hovering a chart shows its values. A chart given numbers that do
+not fit, such as a series one value short, shows an error that says what to fix.
 
 | Data | Does |
 |---|---|
@@ -270,7 +285,7 @@ pub fn main() -> u8 {
 **5. Run it:** `scarlit run .` from the app's folder, or `scarlit run path/to/hello.blood`.
 Add `--no-browser` to skip opening the browser.
 
-An app that reads files says so on its layer, as the demo does: `layer App: scarlit.App needs { std.sys.Fs }`.
+An app that reads files, with `read_csv` or `ui.image`, says so on its layer, as the demo does: `layer App: scarlit.App needs { std.sys.Fs }`.
 
 To try an idea without a project of your own, add a folder under `examples/` in this repository,
 like [examples/hello](examples/hello), and run `blood run scarlit.cli.main -- run examples/<your app>`.

@@ -1,0 +1,205 @@
+namespace scarlit
+
+// Charts. The page script draws them as SVG; every chart checks its numbers here first,
+// so a bad value shows an error that says what to fix instead of a broken chart.
+
+/// Shows a line chart with one point per value, evenly spaced, named by `labels` along the bottom.
+/// If the two lists differ in length, or a value is not a finite number, shows an error instead.
+pub fn Ui.line_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("line chart", labels, values)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .LineChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// Shows a bar chart: one horizontal bar per value, named by its label, in the order given.
+/// If the two lists differ in length, or a value is not a finite number, shows an error instead.
+pub fn Ui.bar_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("bar chart", labels, values)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .BarChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// The most slices a pie chart shows. Each slice has its own colour, and past 8
+/// the colours get too close to tell apart.
+pub const MOST_PIE_SLICES: u64 = 8
+
+/// Shows a pie chart: one slice per value, sized by its share of the total, with a legend.
+/// Shows an error instead if the lists differ in length, a value is negative or not a
+/// finite number, or there are more than 8 slices.
+pub fn Ui.pie_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("pie chart", labels, values)
+    if problem.is_empty() {
+        problem = pie_problem(values)
+    }
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .PieChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// What is wrong with a chart's labels and values, or "" if nothing is.
+priv fn chart_problem(chart: str, labels: Vec<str>, values: Vec<f64>) -> str {
+    if labels.len() != values.len() {
+        return "The $chart has ${labels.len()} labels but ${values.len()} values. Give it one label per value."
+    }
+    for i in 0..values.len() {
+        if !is_finite(values[i]) {
+            return "Value ${i + 1} of the $chart is not a finite number."
+        }
+    }
+    ""
+}
+
+/// What is wrong with a pie chart's values, or "" if nothing is.
+priv fn pie_problem(values: Vec<f64>) -> str {
+    let slices = values.len()
+    if slices > MOST_PIE_SLICES {
+        return "The pie chart has $slices slices, but it shows at most $MOST_PIE_SLICES. Add the smallest together as \"Other\", or use ui.bar_chart."
+    }
+    for i in 0..slices {
+        if values[i] < 0.0 {
+            return "Value ${i + 1} of the pie chart is negative. A pie chart shows parts of a whole, so every value must be 0 or more."
+        }
+    }
+    ""
+}
+
+/// False for infinity and NaN, which JSON cannot carry. Both make `x - x` NaN, and NaN equals nothing.
+priv fn is_finite(x: f64) -> bool {
+    x - x == 0.0
+}
+
+/// Shows an area chart: a line chart with the area below the line filled in.
+/// If the two lists differ in length, or a value is not a finite number, shows an error instead.
+pub fn Ui.area_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    let problem = chart_problem("area chart", labels, values)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element { kind: .AreaChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// The most series a chart shows. Each has its own colour, and past 8 they get too close to tell apart.
+pub const MOST_SERIES: u64 = 8
+
+/// Shows a line chart with one line per series, each with one value per label, and a legend.
+pub fn Ui.line_chart_series(mut ui: Ui, labels: Vec<str>, series: Vec<Series>) {
+    ui.series_chart(.LineChart, "line chart", labels, series, false)
+}
+
+/// How `ui.bar_chart_series` sets out its bars.
+pub struct BarSettings {
+    /// Stack each label's bars end to end, to show a total and its parts, instead of side by side.
+    pub stacked: bool = false
+}
+
+/// Shows a bar chart with one bar per series for each label, and a legend.
+/// Stacked bars need values of 0 or more.
+pub fn Ui.bar_chart_series(mut ui: Ui, labels: Vec<str>, series: Vec<Series>, settings: BarSettings = BarSettings {}) {
+    ui.series_chart(.BarChart, "bar chart", labels, series, settings.stacked)
+}
+
+/// Shows an area chart with the series stacked, so the top edge is their total, and a legend.
+/// Values must be 0 or more.
+pub fn Ui.area_chart_series(mut ui: Ui, labels: Vec<str>, series: Vec<Series>) {
+    ui.series_chart(.AreaChart, "area chart", labels, series, true)
+}
+
+/// Checks a chart of several series and adds it, or shows what is wrong instead.
+priv fn Ui.series_chart(mut ui: Ui, kind: Kind, chart: str, labels: Vec<str>, series: Vec<Series>, stacked: bool) {
+    let problem = series_problem(chart, labels, series, stacked)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    let el = Element { kind, labels: labels.clone(), series: series.clone() }
+    if stacked { el.stacked = .Some(true) }
+    ui.page.elements.push(el)
+}
+
+/// What is wrong with a chart's series, or "" if nothing is.
+priv fn series_problem(chart: str, labels: Vec<str>, series: Vec<Series>, stacked: bool) -> str {
+    if series.is_empty() {
+        return "The $chart has no series. Give it at least one."
+    }
+    if series.len() > MOST_SERIES {
+        return "The $chart has ${series.len()} series, but it shows at most $MOST_SERIES. Show fewer, or split them over several charts."
+    }
+    let names: Vec<str> = []
+    for s in series {
+        if names.contains(s.name) {
+            return "The $chart has two series called \"${s.name}\". Give each its own name: the legend tells them apart by name."
+        }
+        names.push(s.name.clone())
+        if s.values.len() != labels.len() {
+            return "Series \"${s.name}\" of the $chart has ${s.values.len()} values, but there are ${labels.len()} labels. Give it one value per label."
+        }
+        for i in 0..s.values.len() {
+            if !is_finite(s.values[i]) {
+                return "Value ${i + 1} of series \"${s.name}\" in the $chart is not a finite number."
+            }
+            if stacked && s.values[i] < 0.0 {
+                return "Value ${i + 1} of series \"${s.name}\" in the $chart is negative. Stacked values must be 0 or more."
+            }
+        }
+    }
+    ""
+}
+
+/// The names under a scatter chart's axes, and the group of each point.
+pub struct ScatterSettings {
+    pub x_title: str = ""
+    pub y_title: str = ""
+    /// One group name per point, such as a city, to colour the points by group. Empty for one colour.
+    pub groups: Vec<str> = []
+}
+
+/// Shows a scatter chart: one dot per pair of `x` and `y` values. With `groups`, the dots are
+/// coloured by group and a legend names them. Shows an error instead if the lists differ in
+/// length, a value is not a finite number, or there are more than 8 groups.
+pub fn Ui.scatter_chart(mut ui: Ui, x: Vec<f64>, y: Vec<f64>, settings: ScatterSettings = ScatterSettings {}) {
+    let problem = scatter_problem(x, y, settings.groups)
+    if !problem.is_empty() {
+        ui.error(problem)
+        return
+    }
+    ui.page.elements.push(Element {
+        kind: .ScatterChart
+        xs: x.clone()
+        values: y.clone()
+        labels: settings.groups.clone()
+        x_title: settings.x_title.clone()
+        y_title: settings.y_title.clone()
+    })
+}
+
+/// What is wrong with a scatter chart's points, or "" if nothing is.
+priv fn scatter_problem(x: Vec<f64>, y: Vec<f64>, groups: Vec<str>) -> str {
+    if x.len() != y.len() {
+        return "The scatter chart has ${x.len()} x values but ${y.len()} y values. Give it one of each per point."
+    }
+    if !groups.is_empty() && groups.len() != x.len() {
+        return "The scatter chart has ${groups.len()} groups for ${x.len()} points. Give it one group per point, or none."
+    }
+    for i in 0..x.len() {
+        if !is_finite(x[i]) || !is_finite(y[i]) {
+            return "Point ${i + 1} of the scatter chart is not a pair of finite numbers."
+        }
+    }
+    let distinct: Vec<str> = []
+    for g in groups {
+        if !distinct.contains(g) { distinct.push(g.clone()) }
+    }
+    if distinct.len() > MOST_SERIES {
+        return "The scatter chart has ${distinct.len()} groups, but it shows at most $MOST_SERIES. Join the smallest into \"Other\"."
+    }
+    ""
+}
