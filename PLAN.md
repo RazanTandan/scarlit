@@ -156,7 +156,7 @@ scarlit/
     inputs.blood          text_input, number_input, slider, dropdown, button; input IDs and duplicates
     outputs.blood         title, text, error, table, line_chart
     page.blood            Element and the JSON page description
-    table.blood           Table (read_csv comes with the demo, Phase 4)
+    table.blood           Table, read_csv and the table helpers (over Blood's csv package)
     render.blood          scarlit.render(): runs draw once, prints JSON
     *_tests.blood
   cli/                    the `scarlit` command
