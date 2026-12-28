@@ -1,0 +1,122 @@
+namespace gallery
+
+/// Every input and output Scarlit has, on one page.
+layer App: scarlit.App {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("Scarlit gallery")
+        ui.text("Every input and output Scarlit has, on one page. Change an input and the page updates.")
+
+        let name = ui.text_input("Seller", default: "Ada")
+        let price = ui.number_input("Price per box", default: 2.5)
+        let months = ui.slider("Months", 3, 12)
+        let trend = ui.dropdown("Trend", ["Rising", "Falling", "Up and down"])
+        if ui.button("Say hello") {
+            ui.text("Hello, $name! This line shows only on the rerun your click caused.")
+        }
+
+        let sales = monthly_sales(trend, months)
+        let boxes = total(sales)
+        ui.text("$name sold $boxes boxes in $months months, worth ${boxes.to_f64() * price}.")
+        ui.table(sales_table(sales, price))
+        ui.line_chart(month_names(months), as_f64(sales))
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+
+/// Boxes sold in each of the first `months` months, following the chosen trend.
+priv fn monthly_sales(trend: str, months: i64) -> Vec<i64> {
+    let sales: Vec<i64> = []
+    for i in 0..months {
+        let boxes = if trend == "Rising" {
+            10 + 4 * i
+        } else if trend == "Falling" {
+            54 - 4 * i
+        } else if i % 2 == 0 {
+            20 + i
+        } else {
+            32 + i
+        }
+        sales.push(boxes)
+    }
+    sales
+}
+
+/// One row per month: its name, the boxes sold, and what they were worth.
+priv fn sales_table(sales: Vec<i64>, price: f64) -> scarlit.Table {
+    let names = month_names(sales.len().to_i64())
+    let rows: Vec<Vec<str>> = []
+    for i in 0..sales.len() {
+        rows.push([names[i].clone(), "${sales[i]}", "${sales[i].to_f64() * price}"])
+    }
+    scarlit.Table { columns: ["Month", "Boxes", "Worth"], rows }
+}
+
+/// The names of the first `count` months.
+priv fn month_names(count: i64) -> Vec<str> {
+    let all = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let names: Vec<str> = []
+    for i in 0..count.to_u64() {
+        names.push(all[i].clone())
+    }
+    names
+}
+
+priv fn total(sales: Vec<i64>) -> i64 {
+    let sum: i64 = 0
+    for boxes in sales {
+        sum = sum + boxes
+    }
+    sum
+}
+
+priv fn as_f64(numbers: Vec<i64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for n in numbers {
+        out.push(n.to_f64())
+    }
+    out
+}
+
+test "the gallery shows every kind of input and output" {
+    provide { App } {
+        let page = scarlit.draw_page(scarlit.Input.empty())
+        let kinds: Vec<scarlit.Kind> = []
+        for el in page.elements {
+            kinds.push(el.kind)
+        }
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart]
+        for kind in expected {
+            assert kinds.contains(kind)
+        }
+        assert !kinds.contains(.Error)
+    }
+}
+
+test "the gallery follows its inputs" {
+    provide { App } {
+        let input = scarlit.Input.empty()
+            .with("text_input:Seller", "Grace")
+            .with("number_input:Price per box", "2")
+            .with("slider:Months", "3")
+            .with("dropdown:Trend", "Falling")
+        let page = scarlit.draw_page(input)
+        let summary = page.elements[7]
+        assert summary.text == "Grace sold 150 boxes in 3 months, worth 300.0."
+        assert page.elements[8].rows == [["Jan", "54", "108.0"], ["Feb", "50", "100.0"], ["Mar", "46", "92.0"]]
+        assert page.elements[9].labels == ["Jan", "Feb", "Mar"]
+    }
+}
+
+test "the hello line shows only on the rerun the button's click caused" {
+    provide { App } {
+        let clicked = scarlit.draw_page(scarlit.Input.empty().clicking("button:Say hello"))
+        let next = scarlit.draw_page(scarlit.Input.empty())
+        assert clicked.elements.len() == next.elements.len() + 1
+        assert clicked.elements[7].text.starts_with("Hello, Ada!")
+    }
+}

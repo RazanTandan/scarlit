@@ -1,0 +1,50 @@
+namespace scarlit
+
+/// Shows a heading.
+pub fn Ui.title(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Title, text: text.clone() })
+}
+
+/// Shows a paragraph of text.
+pub fn Ui.text(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Text, text: text.clone() })
+}
+
+/// Shows an error message.
+pub fn Ui.error(mut ui: Ui, message: str) {
+    ui.page.elements.push(Element { kind: .Error, text: message.clone() })
+}
+
+/// Shows a table. If a row has the wrong number of cells, shows an error instead.
+pub fn Ui.table(mut ui: Ui, table: Table) {
+    let width = table.columns.len()
+    for i in 0..table.rows.len() {
+        let cells = table.rows[i].len()
+        if cells != width {
+            ui.error("Row ${i + 1} of the table has $cells cells, but the table has $width columns.")
+            return
+        }
+    }
+    ui.page.elements.push(Element { kind: .Table, columns: table.columns.clone(), rows: table.rows.clone() })
+}
+
+/// Shows a line chart with one point per value, evenly spaced, named by `labels` along the bottom.
+/// If the two lists differ in length, or a value is not a finite number, shows an error instead.
+pub fn Ui.line_chart(mut ui: Ui, labels: Vec<str>, values: Vec<f64>) {
+    if labels.len() != values.len() {
+        ui.error("The line chart has ${labels.len()} labels but ${values.len()} values. Give it one label per value.")
+        return
+    }
+    for i in 0..values.len() {
+        if !is_finite(values[i]) {
+            ui.error("Value ${i + 1} of the line chart is not a finite number.")
+            return
+        }
+    }
+    ui.page.elements.push(Element { kind: .LineChart, labels: labels.clone(), values: values.clone() })
+}
+
+/// False for infinity and NaN, which JSON cannot carry. Both make `x - x` NaN, and NaN equals nothing.
+priv fn is_finite(x: f64) -> bool {
+    x - x == 0.0
+}

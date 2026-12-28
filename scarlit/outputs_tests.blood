@@ -1,0 +1,68 @@
+namespace scarlit
+
+test "a title shows its text" {
+    let ui = Ui.new(Input.empty())
+    ui.title("Sales")
+    assert ui.page().elements[0] == Element { kind: .Title, text: "Sales" }
+}
+
+test "text is drawn in the order the app calls it" {
+    let ui = Ui.new(Input.empty())
+    ui.text("first")
+    ui.text("second")
+    let page = ui.page()
+    assert page.elements[0].text == "first"
+    assert page.elements[1].text == "second"
+}
+
+test "an error shows its message" {
+    let ui = Ui.new(Input.empty())
+    ui.error("Could not read sales.csv")
+    assert ui.page().elements[0] == Element { kind: .Error, text: "Could not read sales.csv" }
+}
+
+test "a table shows its columns and rows" {
+    let ui = Ui.new(Input.empty())
+    ui.table(Table { columns: ["Month", "Sales"], rows: [["Jan", "10"], ["Feb", "12"]] })
+    let el = ui.page().elements[0]
+    assert el.kind == .Table
+    assert el.columns == ["Month", "Sales"]
+    assert el.rows == [["Jan", "10"], ["Feb", "12"]]
+}
+
+test "a table with no rows still shows its columns" {
+    let ui = Ui.new(Input.empty())
+    ui.table(Table { columns: ["Month"], rows: [] })
+    assert ui.page().elements[0].columns == ["Month"]
+}
+
+test "a table row with the wrong number of cells shows an error" {
+    let ui = Ui.new(Input.empty())
+    ui.table(Table { columns: ["Month", "Sales"], rows: [["Jan", "10"], ["Feb"]] })
+    let el = ui.page().elements[0]
+    assert el.kind == .Error
+    assert el.text == "Row 2 of the table has 1 cells, but the table has 2 columns."
+}
+
+test "a line chart shows its labels and values" {
+    let ui = Ui.new(Input.empty())
+    ui.line_chart(["Jan", "Feb"], [1.5, -2.0])
+    assert ui.page().elements[0] == Element { kind: .LineChart, labels: ["Jan", "Feb"], values: [1.5, -2.0] }
+}
+
+test "a line chart needs one label per value" {
+    let ui = Ui.new(Input.empty())
+    ui.line_chart(["Jan"], [1.0, 2.0])
+    let el = ui.page().elements[0]
+    assert el.kind == .Error
+    assert el.text.contains("1 labels but 2 values")
+}
+
+test "a line chart refuses values that are not finite" {
+    let ui = Ui.new(Input.empty())
+    let inf = std.num.parse_f64("inf")?
+    ui.line_chart(["Jan", "Feb"], [1.0, inf])
+    let el = ui.page().elements[0]
+    assert el.kind == .Error
+    assert el.text == "Value 2 of the line chart is not a finite number."
+}

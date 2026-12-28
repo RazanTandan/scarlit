@@ -1,0 +1,8 @@
+namespace scarlit
+
+/// Rows of text under named columns, for `ui.table`. Every row has one cell per column.
+@derive(Eq, Show)
+pub struct Table {
+    pub columns: Vec<str>
+    pub rows: Vec<Vec<str>>
+}

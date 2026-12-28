@@ -152,10 +152,11 @@ scarlit/
   package.lock
   scarlit/                the library app authors depend on
     package.blood
-    ui.blood              Ui: the inputs and outputs
+    ui.blood              Ui: what an app draws on
+    inputs.blood          text_input, number_input, slider, dropdown, button; input IDs and duplicates
+    outputs.blood         title, text, error, table, line_chart
     page.blood            Element and the JSON page description
-    ids.blood             input IDs and duplicate detection
-    table.blood           Table and read_csv
+    table.blood           Table (read_csv comes with the demo, Phase 4)
     render.blood          scarlit.render(): runs draw once, prints JSON
     *_tests.blood
   cli/                    the `scarlit` command

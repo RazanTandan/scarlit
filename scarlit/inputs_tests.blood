@@ -1,0 +1,147 @@
+namespace scarlit
+
+// text_input
+
+test "a text input starts at its default" {
+    let ui = Ui.new(Input.empty())
+    assert ui.text_input("Name") == ""
+    assert ui.text_input("City", default: "Oslo") == "Oslo"
+}
+
+test "a text input returns what the tab typed" {
+    let ui = Ui.new(Input.empty().with("text_input:Name", "Ada <b>"))
+    assert ui.text_input("Name", default: "x") == "Ada <b>"
+    assert ui.page().elements[0] == Element { kind: .TextInput, id: "text_input:Name", label: "Name", text: "Ada <b>" }
+}
+
+// number_input
+
+test "a number input starts at its default" {
+    let ui = Ui.new(Input.empty())
+    assert ui.number_input("Price") == 0.0
+    assert ui.number_input("Rate", default: 2.5) == 2.5
+}
+
+test "a number input returns the tab's number" {
+    let ui = Ui.new(Input.empty().with("number_input:Price", " -1.25 "))
+    assert ui.number_input("Price") == -1.25
+    assert ui.page().elements[0] == Element { kind: .NumberInput, id: "number_input:Price", label: "Price", number: -1.25 }
+}
+
+test "a number input ignores text that is not a finite number" {
+    let ui = Ui.new(Input.empty().with("number_input:A", "lots").with("number_input:B", "inf").with("number_input:C", "nan"))
+    assert ui.number_input("A", default: 1.0) == 1.0
+    assert ui.number_input("B", default: 2.0) == 2.0
+    assert ui.number_input("C", default: 3.0) == 3.0
+}
+
+// slider
+
+test "a slider starts at its min" {
+    let ui = Ui.new(Input.empty())
+    assert ui.slider("Size", 3, 9) == 3
+}
+
+test "a slider returns the tab's value" {
+    let ui = Ui.new(Input.empty().with("slider:Size", "7"))
+    assert ui.slider("Size", 0, 10) == 7
+    assert ui.page().elements[0] == Element { kind: .Slider, id: "slider:Size", label: "Size", min: 0, max: 10, value: 7 }
+}
+
+test "a slider keeps an out-of-range value inside its range" {
+    let ui = Ui.new(Input.empty().with("slider:Low", "-50").with("slider:High", "50"))
+    assert ui.slider("Low", 0, 10) == 0
+    assert ui.slider("High", 0, 10) == 10
+}
+
+test "a slider ignores a value that is not a number" {
+    let ui = Ui.new(Input.empty().with("slider:Size", "lots"))
+    assert ui.slider("Size", 2, 10) == 2
+}
+
+test "a slider with min above max shows an error" {
+    let ui = Ui.new(Input.empty())
+    assert ui.slider("Size", 10, 2) == 10
+    let el = ui.page().elements[0]
+    assert el.kind == .Error
+    assert el.text.contains("min (10) above its max (2)")
+}
+
+// dropdown
+
+test "a dropdown starts at its first choice" {
+    let ui = Ui.new(Input.empty())
+    assert ui.dropdown("Month", ["Jan", "Feb"]) == "Jan"
+}
+
+test "a dropdown returns the tab's choice" {
+    let ui = Ui.new(Input.empty().with("dropdown:Month", "Feb"))
+    assert ui.dropdown("Month", ["Jan", "Feb"]) == "Feb"
+    assert ui.page().elements[0] == Element { kind: .Dropdown, id: "dropdown:Month", label: "Month", choices: ["Jan", "Feb"], text: "Feb" }
+}
+
+test "a dropdown ignores a choice it does not offer" {
+    let ui = Ui.new(Input.empty().with("dropdown:Month", "Dec"))
+    assert ui.dropdown("Month", ["Jan", "Feb"]) == "Jan"
+}
+
+test "a dropdown with no choices shows an error" {
+    let ui = Ui.new(Input.empty())
+    assert ui.dropdown("Month", []) == ""
+    assert ui.page().elements[0].kind == .Error
+}
+
+// button
+
+test "a button is false when it was not clicked" {
+    let ui = Ui.new(Input.empty().clicking("button:Other"))
+    assert !ui.button("Save")
+    assert ui.page().elements[0] == Element { kind: .Button, id: "button:Save", label: "Save" }
+}
+
+test "a button is true on the rerun its click caused" {
+    let ui = Ui.new(Input.empty().clicking("button:Save"))
+    assert ui.button("Save")
+}
+
+test "a button is false again on the next rerun" {
+    let first = Ui.new(Input.empty().clicking("button:Save"))
+    assert first.button("Save")
+    let next = Ui.new(Input.empty())
+    assert !next.button("Save")
+}
+
+// IDs
+
+test "two inputs with the same label show an error asking for a key" {
+    let ui = Ui.new(Input.empty().with("slider:Size", "5"))
+    assert ui.slider("Size", 0, 10) == 5
+    assert ui.slider("Size", 0, 10) == 0
+    let page = ui.page()
+    assert page.elements.len() == 2
+    assert page.elements[1].kind == .Error
+    assert page.elements[1].text.contains("Two ui.slider inputs are labelled \"Size\"")
+    assert page.elements[1].text.contains("key:")
+}
+
+test "a key tells two inputs with the same label apart" {
+    let ui = Ui.new(Input.empty().with("slider:Size", "5").with("key:size-2", "8"))
+    assert ui.slider("Size", 0, 10) == 5
+    assert ui.slider("Size", 0, 10, key: "size-2") == 8
+    assert ui.page().elements[1].label == "Size"
+}
+
+test "two inputs with the same key show an error" {
+    let ui = Ui.new(Input.empty())
+    let _ = ui.button("Save", key: "k")
+    let _ = ui.text_input("Name", key: "k")
+    assert ui.page().elements[1].text.contains("Two inputs have the key \"k\"")
+}
+
+test "inputs of different types may share a label" {
+    let ui = Ui.new(Input.empty())
+    let _ = ui.slider("Size", 0, 10)
+    let _ = ui.number_input("Size")
+    assert ui.page().elements.len() == 2
+    assert ui.page().elements[1].kind == .NumberInput
+}

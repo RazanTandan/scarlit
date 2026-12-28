@@ -32,6 +32,28 @@ test "a rerun passes the tab's values to the app and returns its answer" {
     }
 }
 
+test "a rerun passes the clicked button to the app" {
+    provide { Rerun.Echo, Server(8501) } {
+        let r = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{},"clicked":"button:Save"}"#)
+        assert body_text(r) == r#"{"values":{},"clicked":"button:Save"}"#
+    }
+}
+
+test "the page script can draw every kind of element" {
+    let html = page_html()
+    let kinds: Vec<scarlit.Kind> = [.Title, .Text, .Error, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart]
+    for kind in kinds {
+        let name = std.json.encode(kind).replace("\"", "")
+        assert html.contains("    $name: { make: ")
+    }
+}
+
+test "the page script never sets HTML from text" {
+    assert !page_html().contains("innerHTML")
+    assert !page_html().contains("outerHTML")
+    assert !page_html().contains("insertAdjacentHTML")
+}
+
 test "two tabs' reruns do not affect each other" {
     provide { Rerun.Echo, Server(8501) } {
         let a = http.call(.Post, "/rerun", JSON_POST, r#"{"values":{"slider:N":"1"}}"#)

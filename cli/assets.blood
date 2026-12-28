@@ -13,11 +13,28 @@ pub fn page_html() -> str {
 <style>
   body { font-family: system-ui, sans-serif; color: #1f2328; max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
   .sc-el { margin: 0 0 1.25rem; }
+  .sc-el h1 { font-size: 2rem; margin: 0; }
+  .sc-el p { margin: 0; white-space: pre-wrap; }
   .sc-el label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
   .sc-el input[type=range] { width: 100%; }
+  .sc-el input[type=text], .sc-el input[type=number], .sc-el select {
+    width: 100%; box-sizing: border-box; padding: 0.4rem 0.5rem; font: inherit;
+    border: 1px solid #d0d7de; border-radius: 6px; background: #fff; }
+  .sc-el button { font: inherit; padding: 0.4rem 1rem; border: 1px solid #d0d7de; border-radius: 6px;
+                  background: #f6f8fa; cursor: pointer; }
+  .sc-el button:hover { background: #eaeef2; }
   .sc-value { font-weight: 400; font-variant-numeric: tabular-nums; }
   .sc-error { background: #ffebe9; border: 1px solid #ffcecb; color: #82071e; border-radius: 6px;
               padding: 0.75rem 1rem; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+  .sc-table { overflow-x: auto; }
+  .sc-table table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .sc-table th, .sc-table td { border-bottom: 1px solid #d0d7de; padding: 0.35rem 0.75rem; text-align: left; }
+  .sc-table th { border-bottom-width: 2px; }
+  .sc-chart { width: 100%; height: auto; display: block; }
+  .sc-chart .sc-axis { stroke: #8c959f; stroke-width: 1; }
+  .sc-chart .sc-line { fill: none; stroke: #c92a2a; stroke-width: 2; }
+  .sc-chart .sc-dot { fill: #c92a2a; }
+  .sc-chart text { font-size: 12px; fill: #57606a; }
 </style>
 </head>
 <body>
@@ -27,6 +44,7 @@ pub fn page_html() -> str {
   "use strict";
   var app = document.getElementById("app");
   var values = {};      // this tab's input values, by input ID: the only state a tab has
+  var clicked = "";     // the ID of a button clicked since the last rerun was sent
   var busy = false;     // a rerun is on its way
   var again = false;    // an input changed while it was
 
@@ -34,10 +52,12 @@ pub fn page_html() -> str {
   function rerun() {
     if (busy) { again = true; return; }
     busy = true;
+    var body = { values: values };
+    if (clicked) { body.clicked = clicked; clicked = ""; }
     fetch("/rerun", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ values: values })
+      body: JSON.stringify(body)
     })
       .then(function (response) { return response.json(); })
       .then(draw)
@@ -49,6 +69,7 @@ pub fn page_html() -> str {
   }
 
   // Draws an answer: the page's elements, or the error that stopped the app.
+  // A node is kept while its element keeps its kind and ID, so an input being used is not rebuilt.
   function draw(answer) {
     var elements = answer.error ? [{ kind: "Error", text: answer.error }] : answer.elements;
     for (var i = 0; i < elements.length; i++) {
@@ -56,59 +77,226 @@ pub fn page_html() -> str {
       var key = el.kind + ":" + (el.id || "");
       var node = app.children[i];
       if (!node || node.getAttribute("data-key") !== key) {
-        var fresh = make(el);
+        var fresh = document.createElement("div");
+        fresh.className = "sc-el";
         fresh.setAttribute("data-key", key);
+        widget(el).make(fresh, el);
         if (node) { app.replaceChild(fresh, node); } else { app.appendChild(fresh); }
         node = fresh;
       }
-      update(node, el);
+      widget(el).update(node, el);
     }
     while (app.children.length > elements.length) { app.removeChild(app.lastChild); }
   }
 
-  // Builds the node for a new element.
-  function make(el) {
-    var node = document.createElement("div");
-    node.className = "sc-el";
-    if (el.kind === "Slider") {
-      var label = document.createElement("label");
-      var name = document.createElement("span");
-      var shown = document.createElement("span");
-      var input = document.createElement("input");
-      shown.className = "sc-value";
-      input.type = "range";
-      input.id = "sc-" + el.id;
-      label.htmlFor = input.id;
-      label.appendChild(name);
-      label.appendChild(shown);
-      node.appendChild(label);
-      node.appendChild(input);
-      input.addEventListener("input", function () {
-        shown.textContent = " " + input.value;
-        values[el.id] = input.value;
-        rerun();
-      });
-    } else if (el.kind === "Error") {
-      node.className = "sc-el sc-error";
-      node.setAttribute("role", "alert");
+  // How to build each kind of element (make) and how to bring it up to date (update).
+  var widgets = {
+    Title: { make: child("h1"), update: showText },
+    Text: { make: child("p"), update: showText },
+    Error: { make: makeError, update: showText },
+    TextInput: { make: makeTextInput, update: updateTextInput },
+    NumberInput: { make: makeNumberInput, update: updateNumberInput },
+    Slider: { make: makeSlider, update: updateSlider },
+    Dropdown: { make: makeDropdown, update: updateDropdown },
+    Button: { make: child("button"), update: updateButton },
+    Table: { make: makeTable, update: updateTable },
+    LineChart: { make: function () {}, update: updateLineChart }
+  };
+  var unknown = { make: child("p"), update: function (node, el) {
+    node.firstChild.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
+  } };
+
+  function widget(el) {
+    return Object.prototype.hasOwnProperty.call(widgets, el.kind) ? widgets[el.kind] : unknown;
+  }
+
+  // Outputs
+
+  function child(tag) {
+    return function (node) { node.appendChild(document.createElement(tag)); };
+  }
+
+  function showText(node, el) { node.firstChild.textContent = el.text || ""; }
+
+  function makeError(node) {
+    node.className += " sc-error";
+    node.setAttribute("role", "alert");
+    node.appendChild(document.createElement("div"));
+  }
+
+  function makeTable(node) { node.className += " sc-table"; }
+
+  function updateTable(node, el) {
+    var table = document.createElement("table");
+    var head = table.createTHead().insertRow();
+    (el.columns || []).forEach(function (name) {
+      var th = document.createElement("th");
+      th.textContent = name;
+      head.appendChild(th);
+    });
+    var body = table.createTBody();
+    (el.rows || []).forEach(function (row) {
+      var tr = body.insertRow();
+      row.forEach(function (cell) { tr.insertCell().textContent = cell; });
+    });
+    node.replaceChildren(table);
+  }
+
+  // Draws the values as a line, evenly spaced from left to right, as SVG.
+  // The left axis shows the lowest and highest value; the bottom shows up to 8 labels.
+  function updateLineChart(node, el) {
+    var labels = el.labels || [], ys = el.values || [];
+    var width = 640, height = 280, left = 64, right = 16, top = 12, bottom = 36;
+    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
+                             "aria-label": "Line chart of " + ys.length + " values" });
+    node.replaceChildren(chart);
+    if (ys.length === 0) {
+      chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
+      return;
     }
+    var low = ys.reduce(function (a, b) { return Math.min(a, b); });
+    var high = ys.reduce(function (a, b) { return Math.max(a, b); });
+    if (low === high) { low -= 1; high += 1; }
+    function x(i) { return ys.length === 1 ? (left + width - right) / 2 : left + i * (width - left - right) / (ys.length - 1); }
+    function y(v) { return top + (high - v) * (height - top - bottom) / (high - low); }
+
+    chart.appendChild(svg("line", { x1: left, y1: top, x2: left, y2: height - bottom, "class": "sc-axis" }));
+    chart.appendChild(svg("line", { x1: left, y1: height - bottom, x2: width - right, y2: height - bottom, "class": "sc-axis" }));
+    chart.appendChild(svgText(left - 8, y(high) + 4, number(high), "end"));
+    chart.appendChild(svgText(left - 8, y(low) + 4, number(low), "end"));
+    var step = Math.ceil(labels.length / 8);
+    for (var i = 0; i < labels.length; i += step) {
+      chart.appendChild(svgText(x(i), height - bottom + 18, labels[i], "middle"));
+    }
+    chart.appendChild(svg("polyline", { points: ys.map(function (v, i) { return x(i) + "," + y(v); }).join(" "), "class": "sc-line" }));
+    ys.forEach(function (v, i) {
+      var dot = svg("circle", { cx: x(i), cy: y(v), r: 3.5, "class": "sc-dot" });
+      var tip = svg("title", {});
+      tip.textContent = labels[i] + ": " + number(v);
+      dot.appendChild(tip);
+      chart.appendChild(dot);
+    });
+  }
+
+  function svg(tag, attributes) {
+    var node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var name in attributes) { node.setAttribute(name, attributes[name]); }
     return node;
   }
 
-  // Brings an existing node up to date, without disturbing a slider that is being dragged.
-  function update(node, el) {
-    if (el.kind === "Text" || el.kind === "Error") {
-      node.textContent = el.text;
-    } else if (el.kind === "Slider") {
-      var input = node.querySelector("input");
-      node.querySelector("label span").textContent = el.label;
-      input.min = el.min;
-      input.max = el.max;
-      if (document.activeElement !== input) { input.value = el.value; }
-      node.querySelector(".sc-value").textContent = " " + input.value;
-    } else {
-      node.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
+  function svgText(x, y, text, anchor) {
+    var node = svg("text", { x: x, y: y, "text-anchor": anchor });
+    node.textContent = text;
+    return node;
+  }
+
+  // A number short enough for an axis: at most 6 significant digits.
+  function number(v) { return String(Number(v.toPrecision(6))); }
+
+  // Inputs. Each keeps this tab's value in `values` and reruns when it changes.
+  // An update never overwrites an input the user is in, so typing and dragging are not disturbed.
+
+  // Adds a label and a control of type `tag`, linked to the label, and returns the control.
+  function labelled(node, el, tag) {
+    var label = document.createElement("label");
+    var name = document.createElement("span");
+    var control = document.createElement(tag);
+    name.className = "sc-name";
+    control.id = "sc-" + el.id;
+    label.htmlFor = control.id;
+    label.appendChild(name);
+    node.appendChild(label);
+    node.appendChild(control);
+    return control;
+  }
+
+  function showLabel(node, el) { node.querySelector(".sc-name").textContent = el.label || ""; }
+
+  function inUse(control) { return document.activeElement === control; }
+
+  function makeTextInput(node, el) {
+    var input = labelled(node, el, "input");
+    input.type = "text";
+    input.addEventListener("input", function () { values[el.id] = input.value; rerun(); });
+  }
+
+  function updateTextInput(node, el) {
+    showLabel(node, el);
+    var input = node.querySelector("input");
+    if (!inUse(input)) { input.value = el.text || ""; }
+  }
+
+  // Sends a number when it is complete (Enter, leaving the box, or the arrows), not on every keystroke.
+  function makeNumberInput(node, el) {
+    var input = labelled(node, el, "input");
+    input.type = "number";
+    input.step = "any";
+    input.addEventListener("change", function () {
+      if (input.value === "") { return; }
+      values[el.id] = input.value;
+      rerun();
+    });
+  }
+
+  function updateNumberInput(node, el) {
+    showLabel(node, el);
+    var input = node.querySelector("input");
+    if (!inUse(input)) { input.value = String(el.number); }
+  }
+
+  function makeSlider(node, el) {
+    var input = labelled(node, el, "input");
+    var shown = document.createElement("span");
+    shown.className = "sc-value";
+    node.querySelector("label").appendChild(shown);
+    input.type = "range";
+    input.addEventListener("input", function () {
+      shown.textContent = " " + input.value;
+      values[el.id] = input.value;
+      rerun();
+    });
+  }
+
+  function updateSlider(node, el) {
+    showLabel(node, el);
+    var input = node.querySelector("input");
+    input.min = el.min;
+    input.max = el.max;
+    if (!inUse(input)) { input.value = el.value; }
+    node.querySelector(".sc-value").textContent = " " + input.value;
+  }
+
+  function makeDropdown(node, el) {
+    var select = labelled(node, el, "select");
+    select.addEventListener("change", function () { values[el.id] = select.value; rerun(); });
+  }
+
+  // Rebuilds the choices only when they change, then shows the app's chosen one.
+  function updateDropdown(node, el) {
+    showLabel(node, el);
+    var select = node.querySelector("select");
+    var choices = el.choices || [];
+    var listed = JSON.stringify(choices);
+    var rebuilt = select.getAttribute("data-choices") !== listed;
+    if (rebuilt) {
+      select.replaceChildren();
+      choices.forEach(function (choice) {
+        var option = document.createElement("option");
+        option.value = choice;
+        option.textContent = choice;
+        select.appendChild(option);
+      });
+      select.setAttribute("data-choices", listed);
     }
+    if (rebuilt || !inUse(select)) { select.value = el.text || ""; }
+  }
+
+  // A click reruns the app once with this button's ID as `clicked`.
+  function updateButton(node, el) {
+    var button = node.firstChild;
+    button.type = "button";
+    button.textContent = el.label || "";
+    button.onclick = function () { clicked = el.id; rerun(); };
   }
 
   rerun();

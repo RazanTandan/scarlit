@@ -1,0 +1,104 @@
+namespace scarlit
+
+// Each input shows a control and returns this tab's current value: its default on the first run.
+// Optional settings go after the other arguments, by name: `ui.button("Save", key: "save-2")`.
+
+/// Optional settings for `slider`, `dropdown` and `button`.
+pub struct InputSettings {
+    /// Tells this input apart from others instead of its label. Needed only when two inputs share a label.
+    pub key: str = ""
+}
+
+/// Optional settings for `text_input`.
+pub struct TextInputSettings {
+    pub default: str = ""
+    pub key: str = ""
+}
+
+/// Optional settings for `number_input`.
+pub struct NumberInputSettings {
+    pub default: f64 = 0.0
+    pub key: str = ""
+}
+
+/// Shows a one-line text box and returns what this tab has typed in it.
+pub fn Ui.text_input(mut ui: Ui, label: str, settings: TextInputSettings = TextInputSettings {}) -> str {
+    let .Some(id) = ui.claim_id("text_input", label, settings.key) else { return settings.default.clone() }
+    let value = ui.tab_value(id) ?? settings.default.clone()
+    ui.page.elements.push(Element { kind: .TextInput, id, label: label.clone(), text: value.clone() })
+    value
+}
+
+/// Shows a box for a number and returns this tab's number. Anything that is not a finite number
+/// gives the default.
+pub fn Ui.number_input(mut ui: Ui, label: str, settings: NumberInputSettings = NumberInputSettings {}) -> f64 {
+    let .Some(id) = ui.claim_id("number_input", label, settings.key) else { return settings.default }
+    let typed = ui.tab_value(id) ?? ""
+    let n = std.num.parse_f64(typed.trim()) ?? settings.default
+    let value = if is_finite(n) { n } else { settings.default }
+    ui.page.elements.push(Element { kind: .NumberInput, id, label: label.clone(), number: value })
+    value
+}
+
+/// Shows a slider from `min` to `max` and returns where this tab has it: `min` on the first run.
+pub fn Ui.slider(mut ui: Ui, label: str, min: i64, max: i64, settings: InputSettings = InputSettings {}) -> i64 {
+    if min > max {
+        ui.error("The slider \"$label\" has a min ($min) above its max ($max).")
+        return min
+    }
+    let .Some(id) = ui.claim_id("slider", label, settings.key) else { return min }
+    let n = std.num.parse_i64(ui.tab_value(id) ?? "") ?? min
+    let value = std.num.clamp(n, min, max)
+    ui.page.elements.push(Element { kind: .Slider, id, label: label.clone(), min, max, value })
+    value
+}
+
+/// Shows a dropdown of `choices` and returns this tab's choice: the first one on the first run.
+/// With no choices, shows an error and returns "".
+pub fn Ui.dropdown(mut ui: Ui, label: str, choices: Vec<str>, settings: InputSettings = InputSettings {}) -> str {
+    if choices.is_empty() {
+        ui.error("The dropdown \"$label\" has no choices.")
+        return ""
+    }
+    let first = choices[0]
+    let .Some(id) = ui.claim_id("dropdown", label, settings.key) else { return first.clone() }
+    let chosen = ui.tab_value(id) ?? ""
+    let value = if choices.contains(chosen) { chosen } else { first.clone() }
+    ui.page.elements.push(Element { kind: .Dropdown, id, label: label.clone(), choices: choices.clone(), text: value.clone() })
+    value
+}
+
+/// Shows a button. Returns true only on the rerun that its click caused.
+pub fn Ui.button(mut ui: Ui, label: str, settings: InputSettings = InputSettings {}) -> bool {
+    let .Some(id) = ui.claim_id("button", label, settings.key) else { return false }
+    let clicked = ui.input.clicked == id
+    ui.page.elements.push(Element { kind: .Button, id, label: label.clone() })
+    clicked
+}
+
+/// An input's ID: `key:` and its key if it has one, else its type and label, such as `slider:Size`.
+/// If another input already has this ID, shows an error and returns none.
+priv fn Ui.claim_id(mut ui: Ui, kind: str, label: str, key: str) -> Option<str> {
+    let id = if key.is_empty() { "$kind:$label" } else { "key:$key" }
+    if ui.used_ids.contains(id) {
+        ui.error(duplicate_message(kind, label, key))
+        return .None
+    }
+    ui.used_ids.insert(id.clone())
+    .Some(id)
+}
+
+/// The error for an input whose ID is taken, saying how to fix it.
+priv fn duplicate_message(kind: str, label: str, key: str) -> str {
+    if key.is_empty() {
+        "Two ui.$kind inputs are labelled \"$label\". Give one of them its own key, for example: key: \"$label 2\""
+    } else {
+        "Two inputs have the key \"$key\". Give each one a different key."
+    }
+}
+
+/// The text this tab sent for the input `id`, if any.
+priv fn Ui.tab_value(ui: Ui, id: str) -> Option<str> {
+    let .Some(text) = ui.input.values.lookup(id) else { return .None }
+    .Some(text.clone())
+}

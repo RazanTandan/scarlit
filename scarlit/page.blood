@@ -3,10 +3,13 @@ namespace scarlit
 // The two messages of one rerun: `Input` goes from the browser to the app,
 // and `Page` comes back. Both travel as JSON.
 
-/// What the browser sends for one rerun: the current value of every input in its tab, by input ID.
+/// What the browser sends for one rerun: the current value of every input in its tab, by input ID,
+/// and the button whose click caused this rerun, if any.
 @derive(std.Json, Eq, Show)
 pub struct Input {
     pub values: Map<str, str>
+    @std.Json(omit_empty)
+    pub clicked: str = ""
 }
 
 /// An `Input` with no values: what a tab sends the first time it loads.
@@ -20,15 +23,39 @@ pub fn Input.with(move input: Input, id: str, value: str) -> Input {
     input
 }
 
+/// The same input, as if the button with this ID had just been clicked. Handy in tests.
+pub fn Input.clicking(move input: Input, id: str) -> Input {
+    input.clicked = id.clone()
+    input
+}
+
 /// Which kind of thing an `Element` draws.
 @derive(std.Json, Copy, Eq, Show)
 pub enum Kind {
+    Title
     Text
-    Slider
     Error
+    TextInput
+    NumberInput
+    Slider
+    Dropdown
+    Button
+    Table
+    LineChart
 }
 
-/// One thing drawn on the page. Fields a kind does not use keep their defaults.
+/// One thing drawn on the page. Each kind uses only some fields; the rest keep their defaults.
+///
+/// | Kind               | Fields it uses                                       |
+/// |--------------------|------------------------------------------------------|
+/// | Title, Text, Error | text                                                 |
+/// | TextInput          | id, label, text (the tab's value)                    |
+/// | NumberInput        | id, label, number (the tab's value)                  |
+/// | Slider             | id, label, min, max, value (the tab's value)         |
+/// | Dropdown           | id, label, choices, text (the chosen one)            |
+/// | Button             | id, label                                            |
+/// | Table              | columns, rows                                        |
+/// | LineChart          | labels (along the bottom), values (one per label)    |
 @derive(std.Json, Eq, Show)
 pub struct Element {
     pub kind: Kind
@@ -38,9 +65,20 @@ pub struct Element {
     pub label: str = ""
     @std.Json(omit_empty)
     pub text: str = ""
+    @std.Json(omit_empty)
+    pub choices: Vec<str> = []
+    @std.Json(omit_empty)
+    pub columns: Vec<str> = []
+    @std.Json(omit_empty)
+    pub rows: Vec<Vec<str>> = []
+    @std.Json(omit_empty)
+    pub labels: Vec<str> = []
+    @std.Json(omit_empty)
+    pub values: Vec<f64> = []
     pub min: i64 = 0
     pub max: i64 = 0
     pub value: i64 = 0
+    pub number: f64 = 0.0
 }
 
 /// What the app sends back: every element of the page, from top to bottom.
