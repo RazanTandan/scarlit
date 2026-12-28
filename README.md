@@ -96,6 +96,13 @@ Press Ctrl+C in the terminal to stop.
 | Outputs | Shows |
 |---|---|
 | `ui.title(text)`, `ui.text(text)` | A heading, a paragraph |
+| `ui.header(text)`, `ui.subheader(text)` | Smaller headings, for sections |
+| `ui.caption(text)` | Small, quiet text, for notes and sources |
+| `ui.markdown(text)` | Headings, lists, **bold**, *italic*, `code`, code blocks, quotes and links. HTML stays text |
+| `ui.code(text)` | Code in a box with a Copy button |
+| `ui.divider()` | A line across the page |
+| `ui.metric("Orders", "1,204", delta: "+12")` | A number in large type, with an arrow for the change. Add `lower_is_better: true` when a fall is good news |
+| `ui.success(message)`, `ui.info(message)`, `ui.warning(message)` | A message in a green, blue or yellow box |
 | `ui.error(message)` | A message in a red box |
 | `ui.table(table)` | A `scarlit.Table` of columns and rows |
 | `ui.line_chart(labels, values)` | One point per value, labelled along the bottom |
@@ -114,6 +121,37 @@ with `ui.error`. Two inputs with the same label show an error on the page that a
 them a key: `ui.slider("Size", 0, 10, key: "size-2")`.
 
 [examples/gallery](examples/gallery/gallery.blood) shows every input and output on one page.
+
+### Layout
+
+Blocks place what you draw inside them. Inputs work in them as anywhere else, and a block gives
+back what its last line gives:
+
+```blood
+let city = ui.sidebar { ui => ui.dropdown("City", cities) }
+
+ui.columns { ui =>
+    ui.column { ui => ui.metric("Average", "94.2", delta: "-3.1", lower_is_better: true) }
+    ui.column { ui => ui.metric("Worst day", "362.6") }
+}
+
+ui.tabs { ui =>
+    ui.tab("Trend") { ui => ui.line_chart(months, averages) }
+    ui.tab("Ranking") { ui => ui.bar_chart(cities, averages) }
+}
+
+ui.expander("Show the table") { ui => ui.table(rows) }
+```
+
+| Block | Does |
+|---|---|
+| `ui.sidebar { ui => ... }` | A panel beside the page, for filters. On a narrow screen it moves above the page |
+| `ui.columns { ui => ui.column { ... } ui.column { ... } }` | Columns side by side, sharing the width equally |
+| `ui.tabs { ui => ui.tab("Name") { ... } }` | One tab shown at a time. The reader's choice stays when the page reruns |
+| `ui.expander("Label") { ui => ... }` | A box the reader opens and closes. It starts closed |
+
+A block cannot pass a failure out with `?`. Load your data before the blocks, as
+[examples/air](examples/air/air.blood) does, or catch the failure inside the block.
 
 ## Write your own app
 

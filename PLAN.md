@@ -229,3 +229,18 @@ every function. Each phase ends with a working demo and waits for approval.
 | 9. Data and charts | sortable, scrollable data table; line, bar and area charts with several series; scatter; images; JSON |
 | 10. Bigger features | multiple pages, file upload, dark mode, progress and spinner, chat elements (demo against a local model, not Blood's TLS) |
 | 11. Launch | three polished demo apps, a GIF and video, a coverage table against Streamlit in the README |
+
+## Phase 6 notes (2026-12-29)
+
+- **Blocks are closures:** `ui.sidebar { ui => ... }`. Tested in a scratch package first. A block can set
+  variables outside it and gives back its last line's value (`Ui.sidebar<R>(body: (mut Ui) -> R) -> R`).
+- **A block cannot pass a failure out.** Blood refuses `?` inside a closure whose caller forwards its failures
+  ("cannot be caught exhaustively"). Apps load data before the blocks; the air example shows how.
+- **The page is a tree:** a block is an `Element` with `children`. A block collects what its body draws by
+  setting the page aside, running the body, and putting the page back with the block added.
+- **Misplaced blocks** (a column outside columns, a tab outside tabs, a sidebar inside a block) still run,
+  so their inputs give values, but show an error in their place.
+- **Markdown** is drawn by the page script with `textContent` only: HTML stays text, and only http, https and
+  mailto links become links.
+- **Tabs and expanders keep their state in the page:** the chosen tab (by name) and an open expander stay
+  as they are when the page reruns.

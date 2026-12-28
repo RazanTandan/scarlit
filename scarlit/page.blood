@@ -44,6 +44,22 @@ pub enum Kind {
     LineChart
     BarChart
     PieChart
+    Header
+    Subheader
+    Caption
+    Markdown
+    Code
+    Divider
+    Metric
+    Success
+    Info
+    Warning
+    Sidebar
+    Columns
+    Column
+    Tabs
+    Tab
+    Expander
 }
 
 /// One thing drawn on the page. Each kind uses only some fields; the rest keep their defaults.
@@ -51,6 +67,8 @@ pub enum Kind {
 /// | Kind               | Fields it uses                                       |
 /// |--------------------|------------------------------------------------------|
 /// | Title, Text, Error | text                                                 |
+/// | Header, Subheader, Caption, Markdown, Code | text                         |
+/// | Success, Info, Warning | text                                             |
 /// | TextInput          | id, label, text (the tab's value)                    |
 /// | NumberInput        | id, label, number (the tab's value)                  |
 /// | Slider             | id, label, min, max, value (the tab's value)         |
@@ -60,6 +78,11 @@ pub enum Kind {
 /// | LineChart          | labels (along the bottom), values (one per label)    |
 /// | BarChart           | labels (one per bar), values (one per label)         |
 /// | PieChart           | labels (one per slice), values (one per label)       |
+/// | Divider            | nothing                                              |
+/// | Metric             | label, text (the value), delta, good ("up"/"down")   |
+/// | Sidebar, Columns   | children                                             |
+/// | Column, Tabs       | children                                             |
+/// | Tab, Expander      | label, children                                      |
 @derive(std.Json, Eq, Show)
 pub struct Element {
     pub kind: Kind
@@ -83,6 +106,14 @@ pub struct Element {
     pub max: i64 = 0
     pub value: i64 = 0
     pub number: f64 = 0.0
+    /// For a metric: the change, such as "+3.1", and which way is good news.
+    @std.Json(omit_empty)
+    pub delta: str = ""
+    @std.Json(omit_empty)
+    pub good: str = ""
+    /// For a block: what was drawn inside it, in order.
+    @std.Json(omit_empty)
+    pub children: Vec<Element> = []
 }
 
 /// What the app sends back: every element of the page, from top to bottom.

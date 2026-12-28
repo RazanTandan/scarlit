@@ -1,0 +1,106 @@
+namespace scarlit
+
+// Blocks place what is drawn inside them: `ui.sidebar { ui => ... }`.
+// Inputs inside a block work as anywhere else. A block gives back what its last line gives,
+// and it can also set variables outside it:
+//
+//     let city = ui.sidebar { ui => ui.dropdown("City", cities) }
+//
+// A block cannot pass a failure out with `?`. Load data before the block, or catch inside it.
+
+/// Draws `body` in the sidebar, a panel beside the page. Call it at the top level of `draw`,
+/// as often as you like: the sidebar shows everything drawn into it, in order.
+pub fn Ui.sidebar<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
+    if !ui.blocks.is_empty() {
+        return ui.misplaced("ui.sidebar cannot be inside another block. Call it at the top level of draw.", body)
+    }
+    ui.block(.Sidebar, "", body)
+}
+
+/// Draws columns side by side. Put each column's contents in a `ui.column` block:
+/// `ui.columns { ui => ui.column { ui => ... } ui.column { ui => ... } }`. Columns share the width equally.
+pub fn Ui.columns<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
+    ui.parent_of(.Columns, .Column, "ui.columns", "ui.column", body)
+}
+
+/// One column of a `ui.columns` block.
+pub fn Ui.column<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
+    if !ui.inside(.Columns) {
+        return ui.misplaced("ui.column belongs inside ui.columns: ui.columns { ui => ui.column { ui => ... } }", body)
+    }
+    ui.block(.Column, "", body)
+}
+
+/// Draws tabs, one shown at a time. Put each tab's contents in a `ui.tab` block:
+/// `ui.tabs { ui => ui.tab("Chart") { ui => ... } ui.tab("Table") { ui => ... } }`.
+/// The first tab shows at first; the tab a reader picks stays picked when the page reruns.
+pub fn Ui.tabs<R>(mut ui: Ui, body: (mut Ui) -> R) -> R {
+    ui.parent_of(.Tabs, .Tab, "ui.tabs", "ui.tab", body)
+}
+
+/// One tab of a `ui.tabs` block, named `label`.
+pub fn Ui.tab<R>(mut ui: Ui, label: str, body: (mut Ui) -> R) -> R {
+    if !ui.inside(.Tabs) {
+        return ui.misplaced("ui.tab \"$label\" belongs inside ui.tabs: ui.tabs { ui => ui.tab(\"$label\") { ui => ... } }", body)
+    }
+    ui.block(.Tab, label, body)
+}
+
+/// Draws `body` in a box that the reader opens and closes by clicking `label`. It starts closed.
+pub fn Ui.expander<R>(mut ui: Ui, label: str, body: (mut Ui) -> R) -> R {
+    ui.block(.Expander, label, body)
+}
+
+/// Draws a block that may hold only `child` blocks, such as columns that hold only columns.
+/// Anything else drawn directly inside it turns the block into an error.
+priv fn Ui.parent_of<R>(mut ui: Ui, kind: Kind, child: Kind, name: str, child_name: str, body: (mut Ui) -> R) -> R {
+    let (children, result) = ui.collect(kind, body)
+    for el in children {
+        if el.kind != child && el.kind != .Error {
+            ui.error("Inside $name, put everything in $child_name blocks. Found ${kind_name(el.kind)} outside them.")
+            return result
+        }
+    }
+    ui.page.elements.push(Element { kind, children })
+    result
+}
+
+/// Adds a block of `kind` holding whatever `body` draws.
+priv fn Ui.block<R>(mut ui: Ui, kind: Kind, label: str, body: (mut Ui) -> R) -> R {
+    let (children, result) = ui.collect(kind, body)
+    ui.page.elements.push(Element { kind, label: label.clone(), children })
+    result
+}
+
+/// Shows `message` where a block was called in the wrong place. The block still runs, so its
+/// inputs still give their values, but nothing it draws is shown.
+priv fn Ui.misplaced<R>(mut ui: Ui, message: str, body: (mut Ui) -> R) -> R {
+    let (_, result) = ui.collect(.Column, body)
+    ui.error(message)
+    result
+}
+
+/// Runs `body` and returns what it drew and what it gave, leaving the page as it was before.
+priv fn Ui.collect<R>(mut ui: Ui, kind: Kind, body: (mut Ui) -> R) -> (Vec<Element>, R) {
+    let outer = ui.page.elements.clone()
+    ui.page.elements = []
+    ui.blocks.push(kind)
+    let result = body(mut ui)
+    ui.blocks.pop() ?? kind
+    let inner = ui.page.elements.clone()
+    ui.page.elements = outer
+    (inner, result)
+}
+
+/// True when the innermost block being drawn is of `kind`.
+priv fn Ui.inside(ui: Ui, kind: Kind) -> bool {
+    !ui.blocks.is_empty() && ui.blocks[ui.blocks.len() - 1] == kind
+}
+
+/// What an element is called in a message, such as "a Text" or "an Expander".
+priv fn kind_name(kind: Kind) -> str {
+    let json = std.json.encode(kind)
+    let name = json[1..json.len() - 1]
+    let article = if "AEIOU".contains(name[0..1]) { "an" } else { "a" }
+    "$article $name"
+}

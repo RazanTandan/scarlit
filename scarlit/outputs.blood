@@ -10,9 +10,73 @@ pub fn Ui.text(mut ui: Ui, text: str) {
     ui.page.elements.push(Element { kind: .Text, text: text.clone() })
 }
 
+/// Shows a section heading, smaller than the title.
+pub fn Ui.header(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Header, text: text.clone() })
+}
+
+/// Shows a heading smaller than a header.
+pub fn Ui.subheader(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Subheader, text: text.clone() })
+}
+
+/// Shows small, quiet text, for notes and sources.
+pub fn Ui.caption(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Caption, text: text.clone() })
+}
+
+/// Shows text written in Markdown: headings (`#`), lists (`-`, `1.`), `**bold**`, `*italic*`,
+/// `` `code` ``, code blocks, quotes (`>`) and links (`[text](https://...)`).
+/// HTML in the text is shown as text, and only http, https and mailto links work.
+pub fn Ui.markdown(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Markdown, text: text.clone() })
+}
+
+/// Shows code in a fixed-width box with a button that copies it.
+pub fn Ui.code(mut ui: Ui, text: str) {
+    ui.page.elements.push(Element { kind: .Code, text: text.clone() })
+}
+
+/// Shows a line across the page.
+pub fn Ui.divider(mut ui: Ui) {
+    ui.page.elements.push(Element { kind: .Divider })
+}
+
+/// Shows a message in a green box.
+pub fn Ui.success(mut ui: Ui, message: str) {
+    ui.page.elements.push(Element { kind: .Success, text: message.clone() })
+}
+
+/// Shows a message in a blue box.
+pub fn Ui.info(mut ui: Ui, message: str) {
+    ui.page.elements.push(Element { kind: .Info, text: message.clone() })
+}
+
+/// Shows a message in a yellow box.
+pub fn Ui.warning(mut ui: Ui, message: str) {
+    ui.page.elements.push(Element { kind: .Warning, text: message.clone() })
+}
+
 /// Shows an error message.
 pub fn Ui.error(mut ui: Ui, message: str) {
     ui.page.elements.push(Element { kind: .Error, text: message.clone() })
+}
+
+/// Optional settings for `metric`.
+pub struct MetricSettings {
+    /// The change, such as "+3.1" or "-2%", shown under the value with an arrow. A delta that
+    /// starts with "-" points down. Empty shows no change.
+    pub delta: str = ""
+    /// For numbers where a fall is good news, such as pollution or costs: shows a fall in green
+    /// and a rise in red, instead of the other way round.
+    pub lower_is_better: bool = false
+}
+
+/// Shows a number in large type with its label, and optionally how much it changed:
+/// `ui.metric("Average AQI", "94.2", delta: "-3.1", lower_is_better: true)`.
+pub fn Ui.metric(mut ui: Ui, label: str, value: str, settings: MetricSettings = MetricSettings {}) {
+    let good = if settings.delta.is_empty() { "" } else if settings.lower_is_better { "down" } else { "up" }
+    ui.page.elements.push(Element { kind: .Metric, label: label.clone(), text: value.clone(), delta: settings.delta.clone(), good })
 }
 
 /// Shows a table. If a row has the wrong number of cells, shows an error instead.

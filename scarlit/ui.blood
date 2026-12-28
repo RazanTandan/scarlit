@@ -1,16 +1,18 @@
 namespace scarlit
 
-// The inputs are in inputs.blood and the outputs in outputs.blood.
+// The inputs are in inputs.blood, the outputs in outputs.blood and the blocks in layout.blood.
 
 /// What an app draws on. It holds the tab's input values and collects the page, top to bottom.
 pub struct Ui {
     priv input: Input
     priv page: Page
     priv used_ids: Set<str>
+    /// The blocks being drawn into, outermost first: empty at the top of the page.
+    priv blocks: Vec<Kind>
 }
 
 pub fn Ui.new(input: Input) -> Ui {
-    Ui { input: input.clone(), page: Page { elements: [] }, used_ids: [] }
+    Ui { input: input.clone(), page: Page { elements: [] }, used_ids: [], blocks: [] }
 }
 
 /// The page drawn so far.

@@ -22,6 +22,32 @@ layer App: scarlit.App {
         ui.bar_chart(month_names(months), as_f64(sales))
         let (quarters, per_quarter) = quarterly(sales)
         ui.pie_chart(quarters, per_quarter)
+
+        ui.divider()
+        ui.header("Text")
+        ui.subheader("A subheader")
+        ui.caption("A caption, for notes and sources.")
+        ui.markdown("Markdown with **bold**, *italic*, `code` and a [link](https://github.com/RazanTandan/scarlit).\n\n- One\n- Two\n\n> A quote. <b>HTML stays text.</b>")
+        ui.code("let months = ui.slider(\"Months\", 3, 12)")
+        ui.success("Saved.")
+        ui.info("Scarlit reruns this file every time an input changes.")
+        ui.warning("Prices are made up.")
+
+        ui.header("Layout")
+        ui.columns { ui =>
+            ui.column { ui => ui.metric("Boxes", "$boxes", delta: "+12") }
+            ui.column { ui => ui.metric("Price", "$price", delta: "-0.5") }
+            ui.column { ui => ui.metric("Returns", "4", delta: "-2", lower_is_better: true) }
+        }
+        ui.tabs { ui =>
+            ui.tab("Chart") { ui => ui.bar_chart(month_names(months), as_f64(sales)) }
+            ui.tab("Notes") { ui => ui.text("Each tab keeps its contents; the one you pick stays picked.") }
+        }
+        ui.expander("More details") { ui => ui.text("Hidden until you open it.") }
+        ui.sidebar { ui =>
+            ui.header("Sidebar")
+            ui.text("Put filters here with ui.sidebar { ui => ... }.")
+        }
     }
 }
 
@@ -107,7 +133,7 @@ test "the gallery shows every kind of input and output" {
         for el in page.elements {
             kinds.push(el.kind)
         }
-        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart]
+        let expected: Vec<scarlit.Kind> = [.Title, .Text, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Divider, .Header, .Subheader, .Caption, .Markdown, .Code, .Success, .Info, .Warning, .Columns, .Tabs, .Expander, .Sidebar]
         for kind in expected {
             assert kinds.contains(kind)
         }

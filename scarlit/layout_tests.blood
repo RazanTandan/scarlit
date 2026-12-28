@@ -1,0 +1,119 @@
+namespace scarlit
+
+test "a sidebar holds what is drawn in it, and the page goes on after it" {
+    let ui = Ui.new(Input.empty())
+    let city = ""
+    ui.sidebar { ui => city = ui.dropdown("City", ["Oslo", "Pune"]) }
+    ui.text("City: $city")
+    let page = ui.page()
+    assert page.elements.len() == 2
+    assert page.elements[0].kind == .Sidebar
+    assert page.elements[0].children[0].kind == .Dropdown
+    assert page.elements[1].text == "City: Oslo"
+}
+
+test "an input in a block keeps the tab's value" {
+    let ui = Ui.new(Input.empty().with("dropdown:City", "Pune"))
+    let city = ""
+    ui.sidebar { ui => city = ui.dropdown("City", ["Oslo", "Pune"]) }
+    assert city == "Pune"
+}
+
+test "columns hold columns side by side" {
+    let ui = Ui.new(Input.empty())
+    ui.columns { ui =>
+        ui.column { ui => ui.text("left") }
+        ui.column { ui => ui.text("right") }
+    }
+    let cols = ui.page().elements[0]
+    assert cols.kind == .Columns
+    assert cols.children.len() == 2
+    assert cols.children[1].children[0].text == "right"
+}
+
+test "something drawn in columns but outside a column is an error" {
+    let ui = Ui.new(Input.empty())
+    ui.columns { ui => ui.text("loose") }
+    let el = ui.page().elements[0]
+    assert el.kind == .Error
+    assert el.text == "Inside ui.columns, put everything in ui.column blocks. Found a Text outside them."
+}
+
+test "a column outside columns is an error" {
+    let ui = Ui.new(Input.empty())
+    ui.column { ui => ui.text("alone") }
+    assert ui.page().elements[0].kind == .Error
+    assert ui.page().elements[0].text.starts_with("ui.column belongs inside ui.columns")
+}
+
+test "tabs hold named tabs" {
+    let ui = Ui.new(Input.empty())
+    ui.tabs { ui =>
+        ui.tab("Chart") { ui => ui.text("a chart") }
+        ui.tab("Table") { ui => ui.text("a table") }
+    }
+    let tabs = ui.page().elements[0]
+    assert tabs.kind == .Tabs
+    assert tabs.children[0].label == "Chart"
+    assert tabs.children[1].children[0].text == "a table"
+}
+
+test "a tab outside tabs is an error" {
+    let ui = Ui.new(Input.empty())
+    ui.tab("Chart") { ui => ui.text("x") }
+    assert ui.page().elements[0].text.starts_with("ui.tab \"Chart\" belongs inside ui.tabs")
+}
+
+test "an expander holds what is drawn in it under its label" {
+    let ui = Ui.new(Input.empty())
+    ui.expander("Details") { ui => ui.caption("small print") }
+    let el = ui.page().elements[0]
+    assert el == Element { kind: .Expander, label: "Details", children: [Element { kind: .Caption, text: "small print" }] }
+}
+
+test "blocks nest" {
+    let ui = Ui.new(Input.empty())
+    ui.expander("More") { ui =>
+        ui.columns { ui =>
+            ui.column { ui => ui.text("deep") }
+        }
+    }
+    assert ui.page().elements[0].children[0].children[0].children[0].text == "deep"
+}
+
+test "a sidebar inside another block is an error" {
+    let ui = Ui.new(Input.empty())
+    ui.expander("More") { ui =>
+        ui.sidebar { ui => ui.text("x") }
+    }
+    let inner = ui.page().elements[0].children[0]
+    assert inner.kind == .Error
+    assert inner.text.starts_with("ui.sidebar cannot be inside another block.")
+}
+
+test "two inputs with the same label clash across blocks too" {
+    let ui = Ui.new(Input.empty())
+    let size = ui.sidebar { ui => ui.slider("Size", 0, 3) }
+    assert size == 0
+    ui.slider("Size", 0, 3)
+    assert ui.page().elements[1].kind == .Error
+}
+
+test "a block is sent to the browser with its children" {
+    let page = Page { elements: [Element { kind: .Tab, label: "A", children: [Element { kind: .Divider }] }] }
+    assert std.json.encode(page).contains(r#""label":"A","min":0,"max":0,"value":0,"number":0.0,"children":[{"kind":"Divider""#)
+}
+
+test "a block gives back what its last line gives" {
+    let ui = Ui.new(Input.empty().with("slider:N", "2"))
+    let n = ui.expander("More") { ui => ui.slider("N", 0, 5) }
+    assert n == 2
+}
+
+test "a misplaced block still gives its inputs' values" {
+    let ui = Ui.new(Input.empty().with("slider:N", "2"))
+    let n = ui.column { ui => ui.slider("N", 0, 5) }
+    assert n == 2
+    assert ui.page().elements.len() == 1
+    assert ui.page().elements[0].kind == .Error
+}

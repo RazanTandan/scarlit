@@ -47,7 +47,7 @@ test "a rerun passes the clicked button to the app" {
 
 test "the page script can draw every kind of element" {
     let html = page_html()
-    let kinds: Vec<scarlit.Kind> = [.Title, .Text, .Error, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart]
+    let kinds: Vec<scarlit.Kind> = [.Title, .Text, .Error, .TextInput, .NumberInput, .Slider, .Dropdown, .Button, .Table, .LineChart, .BarChart, .PieChart, .Header, .Subheader, .Caption, .Markdown, .Code, .Divider, .Metric, .Success, .Info, .Warning, .Sidebar, .Columns, .Column, .Tabs, .Tab, .Expander]
     for kind in kinds {
         let name = std.json.encode(kind).replace("\"", "")
         assert html.contains("    $name: { make: ")

@@ -11,9 +11,50 @@ pub fn page_html() -> str {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scarlit</title>
 <style>
-  body { font-family: system-ui, sans-serif; color: #1f2328; max-width: 46rem; margin: 2.5rem auto; padding: 0 1rem; line-height: 1.5; }
+  body { font-family: system-ui, sans-serif; color: #1f2328; margin: 0; line-height: 1.5; }
+  #sc-shell { display: flex; min-height: 100vh; }
+  #sc-sidebar { flex: 0 0 18rem; box-sizing: border-box; padding: 2.5rem 1.25rem; background: #f6f8fa; border-right: 1px solid #d0d7de; }
+  #sc-sidebar[hidden] { display: none; }
+  #app { flex: 1 1 auto; min-width: 0; max-width: 46rem; margin: 0 auto; padding: 2.5rem 1rem; box-sizing: border-box; }
+  @media (max-width: 760px) {
+    #sc-shell { flex-direction: column; }
+    #sc-sidebar { flex: none; border-right: 0; border-bottom: 1px solid #d0d7de; padding: 1.25rem 1rem; }
+  }
   .sc-el { margin: 0 0 1.25rem; }
+  .sc-el:last-child { margin-bottom: 0; }
   .sc-el h1 { font-size: 2rem; margin: 0; }
+  .sc-el h2 { font-size: 1.5rem; margin: 0.5rem 0 0; }
+  .sc-el h3 { font-size: 1.2rem; margin: 0.25rem 0 0; }
+  .sc-caption { font-size: 0.875rem; color: #57606a; }
+  .sc-el hr { border: 0; border-top: 1px solid #d0d7de; margin: 0; }
+  .sc-markdown p, .sc-markdown ul, .sc-markdown ol, .sc-markdown pre, .sc-markdown blockquote { margin: 0 0 0.75rem; }
+  .sc-markdown > :last-child { margin-bottom: 0; }
+  .sc-markdown blockquote { padding-left: 0.75rem; border-left: 3px solid #d0d7de; color: #57606a; }
+  .sc-markdown h2, .sc-markdown h3, .sc-markdown h4 { margin: 0 0 0.5rem; }
+  .sc-el code { font-family: ui-monospace, monospace; font-size: 0.9em; background: #f6f8fa; border-radius: 4px; padding: 0.1em 0.3em; }
+  .sc-el pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
+  .sc-el pre code { background: none; padding: 0; }
+  .sc-code { position: relative; }
+  .sc-code pre { margin: 0; }
+  .sc-el.sc-code button { position: absolute; top: 0.4rem; right: 0.4rem; font-size: 0.8rem; padding: 0.15rem 0.5rem; }
+  .sc-box { border-radius: 6px; padding: 0.75rem 1rem; white-space: pre-wrap; border: 1px solid; }
+  .sc-success { background: #dafbe1; border-color: #aceebb; color: #116329; }
+  .sc-info { background: #ddf4ff; border-color: #b6e3ff; color: #0a3069; }
+  .sc-warning { background: #fff8c5; border-color: #f5e0a0; color: #7d4e00; }
+  .sc-metric-label { font-size: 0.875rem; color: #57606a; }
+  .sc-metric-value { font-size: 2rem; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .sc-metric-delta { font-size: 0.875rem; font-weight: 600; }
+  .sc-metric-delta.sc-good { color: #1a7f37; }
+  .sc-metric-delta.sc-bad { color: #cf222e; }
+  .sc-columns { display: flex; gap: 1.5rem; }
+  .sc-column { flex: 1 1 0; min-width: 0; }
+  @media (max-width: 640px) { .sc-columns { flex-direction: column; } }
+  .sc-tabbar { display: flex; gap: 0.25rem; border-bottom: 1px solid #d0d7de; margin-bottom: 1rem; overflow-x: auto; }
+  .sc-el .sc-tabbar button { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.4rem 0.75rem; cursor: pointer; color: #57606a; }
+  .sc-el .sc-tabbar button[aria-selected=true] { color: #1f2328; border-bottom-color: #c92a2a; font-weight: 600; }
+  .sc-expander { border: 1px solid #d0d7de; border-radius: 6px; }
+  .sc-expander summary { cursor: pointer; padding: 0.5rem 1rem; font-weight: 600; }
+  .sc-expander-body { padding: 0.25rem 1rem 1rem; }
   .sc-el p { margin: 0; white-space: pre-wrap; }
   .sc-el label { display: block; font-weight: 600; margin-bottom: 0.25rem; }
   .sc-el input[type=range] { width: 100%; }
@@ -57,11 +98,15 @@ pub fn page_html() -> str {
 </head>
 <body>
 <div id="sc-status" role="status"></div>
+<div id="sc-shell">
+<aside id="sc-sidebar" hidden></aside>
 <main id="app"><p>Loading...</p></main>
+</div>
 <script>
 (function () {
   "use strict";
   var app = document.getElementById("app");
+  var sidebar = document.getElementById("sc-sidebar");
   var values = {};      // this tab's input values, by input ID: the only state a tab has
   var clicked = "";     // the ID of a button clicked since the last rerun was sent
   var busy = false;     // a rerun is on its way
@@ -90,24 +135,36 @@ pub fn page_html() -> str {
   }
 
   // Draws an answer: the page's elements, or the error that stopped the app.
-  // A node is kept while its element keeps its kind and ID, so an input being used is not rebuilt.
+  // Everything in a Sidebar block goes into the sidebar, which shows only when it has something in it.
   function draw(answer) {
     var elements = answer.error ? [{ kind: "Error", text: answer.error }] : answer.elements;
+    var main = [], side = [];
+    elements.forEach(function (el) {
+      if (el.kind === "Sidebar") { side = side.concat(el.children || []); } else { main.push(el); }
+    });
+    drawInto(app, main);
+    drawInto(sidebar, side);
+    sidebar.hidden = side.length === 0;
+  }
+
+  // Draws `elements` as the children of `box`, in order. A node is kept while its element keeps
+  // its kind and ID (or label), so an input being used is not rebuilt and an open expander stays open.
+  function drawInto(box, elements) {
     for (var i = 0; i < elements.length; i++) {
       var el = elements[i];
-      var key = el.kind + ":" + (el.id || "");
-      var node = app.children[i];
+      var key = el.kind + ":" + (el.id || el.label || "");
+      var node = box.children[i];
       if (!node || node.getAttribute("data-key") !== key) {
         var fresh = document.createElement("div");
         fresh.className = "sc-el";
         fresh.setAttribute("data-key", key);
         widget(el).make(fresh, el);
-        if (node) { app.replaceChild(fresh, node); } else { app.appendChild(fresh); }
+        if (node) { box.replaceChild(fresh, node); } else { box.appendChild(fresh); }
         node = fresh;
       }
       widget(el).update(node, el);
     }
-    while (app.children.length > elements.length) { app.removeChild(app.lastChild); }
+    while (box.children.length > elements.length) { box.removeChild(box.lastChild); }
   }
 
   // How to build each kind of element (make) and how to bring it up to date (update).
@@ -123,7 +180,23 @@ pub fn page_html() -> str {
     Table: { make: makeTable, update: updateTable },
     LineChart: { make: function () {}, update: updateLineChart },
     BarChart: { make: function () {}, update: updateBarChart },
-    PieChart: { make: function () {}, update: updatePieChart }
+    PieChart: { make: function () {}, update: updatePieChart },
+    Header: { make: child("h2"), update: showText },
+    Subheader: { make: child("h3"), update: showText },
+    Caption: { make: makeBox("p", "sc-caption"), update: showText },
+    Markdown: { make: makeMarkdown, update: updateMarkdown },
+    Code: { make: makeCode, update: updateCode },
+    Divider: { make: child("hr"), update: function () {} },
+    Metric: { make: makeMetric, update: updateMetric },
+    Success: { make: makeBox("div", "sc-box sc-success"), update: showText },
+    Info: { make: makeBox("div", "sc-box sc-info"), update: showText },
+    Warning: { make: makeBox("div", "sc-box sc-warning"), update: showText },
+    Sidebar: { make: function () {}, update: drawChildren },
+    Columns: { make: addClass("sc-columns"), update: drawChildren },
+    Column: { make: addClass("sc-column"), update: drawChildren },
+    Tabs: { make: makeTabs, update: updateTabs },
+    Tab: { make: addClass("sc-tab"), update: updateTab },
+    Expander: { make: makeExpander, update: updateExpander }
   };
   var unknown = { make: child("p"), update: function (node, el) {
     node.firstChild.textContent = "Scarlit cannot draw an element of kind " + el.kind + ".";
@@ -163,6 +236,216 @@ pub fn page_html() -> str {
       row.forEach(function (cell) { tr.insertCell().textContent = cell; });
     });
     node.replaceChildren(table);
+  }
+
+  function makeBox(tag, className) {
+    return function (node) {
+      var box = document.createElement(tag);
+      box.className = className;
+      node.appendChild(box);
+    };
+  }
+
+  function addClass(className) {
+    return function (node) { node.className += " " + className; };
+  }
+
+  // A metric: its label, its value in large type, and an arrow with the change, coloured by
+  // whether the change is good news. The arrow and the sign say which way it went, not only the colour.
+  function makeMetric(node) {
+    ["sc-metric-label", "sc-metric-value", "sc-metric-delta"].forEach(function (name) {
+      var part = document.createElement("div");
+      part.className = name;
+      node.appendChild(part);
+    });
+  }
+
+  function updateMetric(node, el) {
+    var delta = (el.delta || "").trim();
+    var down = delta.charAt(0) === "-";
+    var shown = node.querySelector(".sc-metric-delta");
+    node.querySelector(".sc-metric-label").textContent = el.label || "";
+    node.querySelector(".sc-metric-value").textContent = el.text || "";
+    shown.textContent = delta ? (down ? "\u25bc " : "\u25b2 ") + delta : "";
+    shown.className = "sc-metric-delta " + ((down ? "down" : "up") === el.good ? "sc-good" : "sc-bad");
+  }
+
+  function makeCode(node) {
+    var pre = document.createElement("pre");
+    var button = document.createElement("button");
+    node.className += " sc-code";
+    pre.appendChild(document.createElement("code"));
+    button.type = "button";
+    button.textContent = "Copy";
+    node.appendChild(pre);
+    node.appendChild(button);
+  }
+
+  function updateCode(node, el) {
+    var button = node.querySelector("button");
+    node.querySelector("code").textContent = el.text || "";
+    button.onclick = function () {
+      navigator.clipboard.writeText(el.text || "").then(function () {
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 1500);
+      });
+    };
+  }
+
+  // Blocks: each draws its children into itself, or into a part of itself.
+
+  function drawChildren(node, el) { drawInto(node, el.children || []); }
+
+  function makeExpander(node) {
+    var details = document.createElement("details");
+    var body = document.createElement("div");
+    details.className = "sc-expander";
+    body.className = "sc-expander-body";
+    details.appendChild(document.createElement("summary"));
+    details.appendChild(body);
+    node.appendChild(details);
+  }
+
+  function updateExpander(node, el) {
+    node.querySelector("summary").textContent = el.label || "";
+    drawInto(node.querySelector(".sc-expander-body"), el.children || []);
+  }
+
+  // Tabs keep the reader's chosen tab in the page, by name, so a rerun does not change it.
+  function makeTabs(node) {
+    var bar = document.createElement("div");
+    var panels = document.createElement("div");
+    bar.className = "sc-tabbar";
+    bar.setAttribute("role", "tablist");
+    node.appendChild(bar);
+    node.appendChild(panels);
+  }
+
+  function updateTabs(node, el) {
+    var tabs = el.children || [];
+    var names = tabs.map(function (tab) { return tab.label || ""; });
+    var bar = node.firstChild;
+    if (names.indexOf(node.getAttribute("data-chosen")) < 0) { node.setAttribute("data-chosen", names[0] || ""); }
+    if (bar.getAttribute("data-names") !== JSON.stringify(names)) {
+      bar.replaceChildren();
+      names.forEach(function (name) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.setAttribute("role", "tab");
+        button.textContent = name;
+        button.onclick = function () { node.setAttribute("data-chosen", name); showChosenTab(node); };
+        bar.appendChild(button);
+      });
+      bar.setAttribute("data-names", JSON.stringify(names));
+    }
+    drawInto(node.lastChild, tabs);
+    showChosenTab(node);
+  }
+
+  function updateTab(node, el) {
+    node.setAttribute("role", "tabpanel");
+    node.setAttribute("data-label", el.label || "");
+    drawInto(node, el.children || []);
+  }
+
+  function showChosenTab(node) {
+    var chosen = node.getAttribute("data-chosen");
+    Array.prototype.forEach.call(node.firstChild.children, function (button) {
+      button.setAttribute("aria-selected", String(button.textContent === chosen));
+    });
+    Array.prototype.forEach.call(node.lastChild.children, function (panel) {
+      panel.hidden = panel.getAttribute("data-label") !== chosen;
+    });
+  }
+
+  // Markdown, drawn as elements with textContent: HTML in the text stays text, and only
+  // http, https and mailto links become links. Blocks: headings, lists, code, quotes, rules, paragraphs.
+  function makeMarkdown(node) { node.className += " sc-markdown"; }
+
+  function updateMarkdown(node, el) {
+    var lines = (el.text || "").replace(/\r\n?/g, "\n").split("\n");
+    var blocks = document.createDocumentFragment();
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+      var heading = /^(#{1,4})\s+(.*)/.exec(line);
+      var item = /^\s*([-*+]|\d+[.)])\s+/.exec(line);
+      if (line.trim() === "") {
+        i++;
+      } else if (/^```/.test(line)) {
+        var code = [];
+        for (i++; i < lines.length && !/^```/.test(lines[i]); i++) { code.push(lines[i]); }
+        i++;
+        var pre = document.createElement("pre");
+        pre.appendChild(document.createElement("code")).textContent = code.join("\n");
+        blocks.appendChild(pre);
+      } else if (heading) {
+        blocks.appendChild(inline(document.createElement("h" + (heading[1].length + 1)), heading[2]));
+        i++;
+      } else if (isRule(line)) {
+        blocks.appendChild(document.createElement("hr"));
+        i++;
+      } else if (item) {
+        var ordered = /\d/.test(item[1]);
+        var list = document.createElement(ordered ? "ol" : "ul");
+        for (; i < lines.length && isItem(lines[i], ordered); i++) {
+          list.appendChild(inline(document.createElement("li"), lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, "")));
+        }
+        blocks.appendChild(list);
+      } else if (/^>/.test(line)) {
+        var quoted = [];
+        for (; i < lines.length && /^>/.test(lines[i]); i++) { quoted.push(lines[i].replace(/^>\s?/, "")); }
+        blocks.appendChild(inline(document.createElement("blockquote"), quoted.join(" ")));
+      } else {
+        var words = [];
+        for (; i < lines.length && lines[i].trim() !== "" && !startsBlock(lines[i]); i++) { words.push(lines[i].trim()); }
+        if (words.length === 0) { words.push(line.trim()); i++; }
+        blocks.appendChild(inline(document.createElement("p"), words.join(" ")));
+      }
+    }
+    node.replaceChildren(blocks);
+  }
+
+  // A line of three or more of the same -, * or _ (spaces allowed between them).
+  function isRule(line) {
+    var t = line.replace(/\s/g, "");
+    return t.length >= 3 && "-*_".indexOf(t.charAt(0)) >= 0 && t === t.charAt(0).repeat(t.length);
+  }
+
+  function isItem(line, ordered) {
+    return ordered ? /^\s*\d+[.)]\s+/.test(line) : /^\s*[-*+]\s+/.test(line);
+  }
+
+  function startsBlock(line) {
+    return /^(```|#{1,4}\s|>|\s*([-*+]|\d+[.)])\s+)/.test(line) || isRule(line);
+  }
+
+  // Inline Markdown: `code`, **bold**, *italic*, _italic_ and [links](https://...). Each becomes
+  // an element; everything else, HTML included, stays text.
+  function inline(parent, text) {
+    var pattern = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|(?<!\w)_([^_]+)_(?!\w)|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    var last = 0, match;
+    while ((match = pattern.exec(text)) !== null) {
+      parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+      if (match[1] !== undefined) {
+        parent.appendChild(document.createElement("code")).textContent = match[1];
+      } else if (match[2] !== undefined) {
+        inline(parent.appendChild(document.createElement("strong")), match[2]);
+      } else if (match[3] !== undefined || match[4] !== undefined) {
+        inline(parent.appendChild(document.createElement("em")), match[3] !== undefined ? match[3] : match[4]);
+      } else if (/^(https?:|mailto:)/i.test(match[6])) {
+        var link = parent.appendChild(document.createElement("a"));
+        link.href = match[6];
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        inline(link, match[5]);
+      } else {
+        parent.appendChild(document.createTextNode(match[0]));
+      }
+      last = pattern.lastIndex;
+    }
+    parent.appendChild(document.createTextNode(text.slice(last)));
+    return parent;
   }
 
   // Draws the values as a line, evenly spaced from left to right, as SVG.

@@ -112,3 +112,47 @@ test "a pie chart shows at most 8 slices" {
     assert el.kind == .Error
     assert el.text.starts_with("The pie chart has 9 slices, but it shows at most 8.")
 }
+
+test "headers, captions, markdown, code and dividers carry their text" {
+    let ui = Ui.new(Input.empty())
+    ui.header("H")
+    ui.subheader("S")
+    ui.caption("C")
+    ui.markdown("**M**")
+    ui.code("let x = 1")
+    ui.divider()
+    let kinds: Vec<Kind> = []
+    for el in ui.page().elements {
+        kinds.push(el.kind)
+    }
+    let expected: Vec<Kind> = [.Header, .Subheader, .Caption, .Markdown, .Code, .Divider]
+    assert kinds == expected
+    assert ui.page().elements[3].text == "**M**"
+}
+
+test "status boxes carry their message" {
+    let ui = Ui.new(Input.empty())
+    ui.success("Saved")
+    ui.info("Note")
+    ui.warning("Careful")
+    assert ui.page().elements[0] == Element { kind: .Success, text: "Saved" }
+    assert ui.page().elements[2] == Element { kind: .Warning, text: "Careful" }
+}
+
+test "a metric shows its value, and a rise is good news by default" {
+    let ui = Ui.new(Input.empty())
+    ui.metric("Orders", "1,204", delta: "+12")
+    assert ui.page().elements[0] == Element { kind: .Metric, label: "Orders", text: "1,204", delta: "+12", good: "up" }
+}
+
+test "a metric where lower is better says a fall is good news" {
+    let ui = Ui.new(Input.empty())
+    ui.metric("AQI", "94.2", delta: "-3.1", lower_is_better: true)
+    assert ui.page().elements[0].good == "down"
+}
+
+test "a metric with no delta shows no change" {
+    let ui = Ui.new(Input.empty())
+    ui.metric("AQI", "94.2")
+    assert ui.page().elements[0] == Element { kind: .Metric, label: "AQI", text: "94.2" }
+}
