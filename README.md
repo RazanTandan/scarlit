@@ -115,21 +115,37 @@ them a key: `ui.slider("Size", 0, 10, key: "size-2")`.
 
 ## Write your own app
 
-An app is a folder with a `package.blood` and a `.blood` file. For now, put it under `examples/`
-in this repository, so it can use the `scarlit` library next to it:
+An app is a folder with a `package.blood` and a `.blood` file, in a project of your own.
+
+**1. Build the `scarlit` command once**, from your clone of this repository:
+
+```sh
+blood build scarlit.cli.main -o scarlit     # on Windows: -o scarlit.exe
+```
+
+Put the program somewhere on your `PATH`, or call it by its full path.
+
+**2. Start an app** with a `package.blood`:
 
 ```blood
-// examples/hello/package.blood
 Package {
     name: "hello"
     version: "0.1.0"
     entry: "hello.main"
-    deps: [Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }]
 }
 ```
 
+**3. Add the Scarlit library**, pinned to this release. Blood asks you to approve what a dependency
+may do: Scarlit reads its command line (`Env`), writes the page to stdout (`Stdio`), and reads files
+when your app calls `read_csv` (`Fs`).
+
+```sh
+blood pkg add github:RazanTandan/scarlit@v0.1.0 --path scarlit --caps Env,Fs,Stdio
+```
+
+**4. Write the app** in `hello.blood`:
+
 ```blood
-// examples/hello/hello.blood
 namespace hello
 
 layer App: scarlit.App {
@@ -146,9 +162,13 @@ pub fn main() -> u8 {
 }
 ```
 
-Then run `blood run scarlit.cli.main -- run examples/hello`. Add `--no-browser` to skip opening the
-browser. To skip compiling Scarlit each time, build it once with
-`blood build scarlit.cli.main -o scarlit` and run `./scarlit run examples/hello`.
+**5. Run it:** `scarlit run .` from the app's folder, or `scarlit run path/to/hello.blood`.
+Add `--no-browser` to skip opening the browser.
+
+An app that reads files says so on its layer, as the demo does: `layer App: scarlit.App needs { std.sys.Fs }`.
+
+To try an idea without a project of your own, add a folder under `examples/` in this repository,
+like [examples/hello](examples/hello), and run `blood run scarlit.cli.main -- run examples/<your app>`.
 
 ## How it works
 
@@ -184,8 +204,8 @@ Scarlit 0.1 is early, and Blood itself is pre-release, so expect changes.
 - **Supported:** Blood 0.0.25, pinned in [workspace.blood](workspace.blood). CI runs `blood check` and
   `blood test` on Linux. Tested by hand on Windows 11. macOS should work but is untested.
 - **Rebuild time:** about 2 to 2.5 seconds from save to updated page on a laptop, almost all of it Blood's own build.
-- **Not yet:** multiple pages, file uploads, themes, other chart types, and using Scarlit from
-  another repository (that needs a tagged release).
+- **Not yet:** multiple pages, file uploads, themes, other chart types, and a ready-made `scarlit`
+  program to download (for now you build it once, as above).
 
 ## Developing Scarlit
 
