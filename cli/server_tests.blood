@@ -159,3 +159,10 @@ test "an upload addressed to another host is refused" {
 test "the page asks the Dark Reader extension not to repaint its own dark theme" {
     assert page_html().contains("<meta name=\"darkreader-lock\">")
 }
+
+test "only pages on this computer may show the page in a frame" {
+    provide { Builds.AtVersion(7), Rerun.Echo, Uploads.Named, Server(8501) } {
+        let r = http.call(.Get, "/", LOCAL)
+        assert r.header("Content-Security-Policy") == .Some("frame-ancestors 'self' http://127.0.0.1:* http://localhost:*")
+    }
+}

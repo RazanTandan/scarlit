@@ -2,7 +2,7 @@
 // files when an app calls read_csv.
 Package {
     name: "scarlit"
-    version: "0.2.0"
+    version: "0.3.0"
     caps: [.Env, .Fs, .Stdio]
     deps: [Dep { name: "csv", source: .Blood }]
 }

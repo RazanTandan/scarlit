@@ -40,14 +40,24 @@ pub fn Ui.number_input(mut ui: Ui, label: str, settings: NumberInputSettings = N
     value
 }
 
-/// Shows a slider from `min` to `max` and returns where this tab has it: `min` on the first run.
-pub fn Ui.slider(mut ui: Ui, label: str, min: i64, max: i64, settings: InputSettings = InputSettings {}) -> i64 {
+/// Optional settings for `slider`.
+pub struct SliderSettings {
+    /// Where the slider starts, on the first run. Left out, it starts at `min`; outside the range,
+    /// at the nearer end.
+    pub default: i64 = std.i64.MIN
+    pub key: str = ""
+}
+
+/// Shows a slider from `min` to `max` and returns where this tab has it: `default:` on the first
+/// run, or `min` without one.
+pub fn Ui.slider(mut ui: Ui, label: str, min: i64, max: i64, settings: SliderSettings = SliderSettings {}) -> i64 {
     if min > max {
         ui.error("The slider \"$label\" has a min ($min) above its max ($max).")
         return min
     }
-    let .Some(id) = claim_id(mut ui, "slider", label, settings.key) else { return min }
-    let n = std.num.parse_i64(tab_value(ui, id) ?? "") ?? min
+    let start = std.num.clamp(settings.default, min, max)
+    let .Some(id) = claim_id(mut ui, "slider", label, settings.key) else { return start }
+    let n = std.num.parse_i64(tab_value(ui, id) ?? "") ?? start
     let value = std.num.clamp(n, min, max)
     ui.page.elements.push(Element { kind: .Slider, id, label: label.clone(), min, max, value })
     value
@@ -115,11 +125,15 @@ pub fn Ui.text_area(mut ui: Ui, label: str, settings: TextInputSettings = TextIn
 pub struct DecimalSliderSettings {
     /// How far one move of the slider goes.
     pub step: f64 = 0.1
+    /// Where the slider starts, on the first run. Left out, it starts at `min`; outside the range,
+    /// at the nearer end.
+    pub default: f64 = std.f64.MIN
     pub key: str = ""
 }
 
 /// Shows a slider of decimal numbers from `min` to `max` and returns where this tab has it:
-/// `min` on the first run. `step: 0.5` sets how far one move goes; the default is 0.1.
+/// `default:` on the first run, or `min` without one. `step: 0.5` sets how far one move goes; the
+/// default is 0.1.
 pub fn Ui.decimal_slider(mut ui: Ui, label: str, min: f64, max: f64, settings: DecimalSliderSettings = DecimalSliderSettings {}) -> f64 {
     if !is_finite(min) || !is_finite(max) || min > max {
         ui.error("The slider \"$label\" needs a min that is not above its max, both finite numbers.")
@@ -129,9 +143,10 @@ pub fn Ui.decimal_slider(mut ui: Ui, label: str, min: f64, max: f64, settings: D
         ui.error("The slider \"$label\" needs a step above 0.")
         return min
     }
-    let .Some(id) = claim_id(mut ui, "decimal_slider", label, settings.key) else { return min }
-    let n = std.num.parse_f64(tab_value(ui, id) ?? "") ?? min
-    let value = if is_finite(n) { clamp_f64(n, min, max) } else { min }
+    let start = if is_finite(settings.default) { clamp_f64(settings.default, min, max) } else { min }
+    let .Some(id) = claim_id(mut ui, "decimal_slider", label, settings.key) else { return start }
+    let n = std.num.parse_f64(tab_value(ui, id) ?? "") ?? start
+    let value = if is_finite(n) { clamp_f64(n, min, max) } else { start }
     ui.page.elements.push(Element { kind: .DecimalSlider, id, label: label.clone(), number: value, values: [min, max, settings.step] })
     value
 }

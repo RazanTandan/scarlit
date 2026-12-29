@@ -9,9 +9,12 @@ Inputs, charts, tables, pages, file uploads and chat, with no HTML, CSS or JavaS
 
 Scarlit is inspired by [Streamlit](https://streamlit.io), not affiliated with it.
 
-![The sales demo: a region dropdown, a summary, a line chart and a table](docs/screenshot.png)
+![Editing a Scarlit dashboard: the page rebuilds and reruns by itself after a save](docs/demo.gif)
 
-This is the whole app behind that page:
+*The dashboard example: filters rerun the page, and saving the file rebuilds it in under two seconds.
+[Watch the 45-second video](docs/scarlit-demo.mp4).*
+
+A whole app is one short file. This one reads a CSV and shows a dropdown, a summary, a chart and a table:
 
 ```blood
 namespace sales
@@ -40,6 +43,8 @@ layer App: scarlit.App needs { std.sys.Fs } {
 `draw` runs from top to bottom every time an input changes. Each input returns its current value,
 so the code reads like a script. (`total` and `with_commas` are small helpers in
 [sales.blood](examples/sales/sales.blood).)
+
+![The sales demo: a region dropdown, a summary, a line chart and a table](docs/screenshot.png)
 
 ## Try it in five minutes
 
@@ -86,20 +91,35 @@ Press Ctrl+C in the terminal to stop.
   light or dark instead, and the choice is remembered.
 - **A sign while it works:** a rerun that takes longer than 0.4 seconds shows "Running..." in the corner.
 
+## Examples
+
+Each example is one folder under [examples/](examples/). Run any of them with
+`blood run scarlit.cli.main -- run examples/<name>`.
+
+| | |
+|---|---|
+| ![The dashboard example](docs/dashboard.png) | **[dashboard](examples/dashboard/dashboard.blood)**: sales for a made-up bike shop. Filters in the sidebar, four tiles that compare with the year before, a chart per tab, a sortable table and a CSV download. The CSV is read once, when the app starts. |
+| ![The loan calculator in dark mode](docs/loan.png) | **[loan](examples/loan/loan.blood)**: a loan calculator. Drag a slider and the payment, the interest, the payoff date and the charts follow as you drag. No data file. |
+| ![The explorer example](docs/explorer.png) | **[explorer](examples/explorer/explorer.blood)**: three pages in one file. Upload a CSV, look at it as a table, and check how full each column is. |
+
+Also: **[chat](examples/chat/chat.blood)** (a chat with a language model on your own computer, through
+Ollama), **[gallery](examples/gallery/gallery.blood)** (every input and output on one page),
+**[sales](examples/sales/sales.blood)** (the app above) and **[hello](examples/hello/hello.blood)** (one slider).
+
 ## The building blocks
 
 | Inputs | Returns |
 |---|---|
 | `ui.text_input("Name", default: "Ada")` | `str` |
 | `ui.number_input("Price", default: 2.5)` | `f64` |
-| `ui.slider("Months", 1, 12)` | `i64`, starting at the minimum |
+| `ui.slider("Years", 5, 40, default: 25)` | `i64`, starting at `default:` or the minimum |
 | `ui.dropdown("Region", ["North", "South"])` | `str`, starting at the first choice |
 | `ui.button("Save")` | `bool`: `true` only on the rerun its click caused |
 | `ui.checkbox("Show dots")`, `ui.toggle("Dark")` | `bool`, starting at `default:` (false) |
 | `ui.radio("Size", ["S", "M", "L"])` | `str`, starting at the first choice |
 | `ui.multiselect("Cities", cities, default: ["Oslo"])` | `Vec<str>` in the order of the choices, starting at `default:` (none) |
 | `ui.text_area("Notes")` | `str`, for several lines |
-| `ui.decimal_slider("Rate", 0.0, 1.0, step: 0.05)` | `f64`, starting at the minimum |
+| `ui.decimal_slider("Rate", 0.0, 12.0, step: 0.05, default: 5.5)` | `f64`, starting at `default:` or the minimum |
 | `ui.range_slider("Years", 2022, 2026)` | `(i64, i64)`: the low and high ends, starting at the whole range |
 | `ui.date_input("Day", min: "2025-01-01")` | `str` as `YYYY-MM-DD`, starting at `default:` or today |
 | `ui.download_button("Download", data, "report.csv")` | Nothing: saves `data` as a file, without a rerun |
@@ -328,7 +348,7 @@ may do: Scarlit reads its command line (`Env`), writes the page to stdout (`Stdi
 when your app calls `read_csv` (`Fs`).
 
 ```sh
-blood pkg add github:RazanTandan/scarlit@v0.2.0 --path scarlit --caps Env,Fs,Stdio
+blood pkg add github:RazanTandan/scarlit@v0.3.0 --path scarlit --caps Env,Fs,Stdio
 ```
 
 **4. Write the app** in `hello.blood`:
@@ -358,6 +378,31 @@ An app that reads files, with `read_csv` or `ui.image`, says so on its layer, as
 
 To try an idea without a project of your own, add a folder under `examples/` in this repository,
 like [examples/hello](examples/hello), and run `blood run scarlit.cli.main -- run examples/<your app>`.
+
+## Compared with Streamlit
+
+Streamlit's API reference lists about 115 commands. Scarlit has 46 of them, the ones most apps use,
+under the same names where it can (`ui.dropdown` is `st.selectbox`, `ui.data_table` is `st.dataframe`,
+`ui.state` is `st.session_state`).
+
+| Area | In Scarlit | Not yet |
+|---|---|---|
+| Text | `title`, `header`, `subheader`, `markdown`, `caption`, `code`, `text`, `divider` | `write`, `badge`, `latex`, `echo`, `help`; `html` and `iframe` on purpose: app text is never markup |
+| Data | `data_table`, `table`, `metric`, `json` | `data_editor`, `column_config` |
+| Charts | `line_chart`, `area_chart`, `bar_chart`, `scatter_chart`, each with several series, and `pie_chart` | `map`, and the Python charting libraries (Altair, Plotly, Matplotlib and others) |
+| Inputs | `button`, `download_button`, `checkbox`, `toggle`, `radio`, `dropdown`, `multiselect`, `slider`, `decimal_slider`, `range_slider`, `number_input`, `text_input`, `text_area`, `date_input`, `file_uploader` | `time_input`, `datetime_input`, `select_slider`, `color_picker`, `pills`, `segmented_control`, `feedback`, `link_button`, `camera_input`, `audio_input` |
+| Media | `image` | `audio`, `video`, `pdf`, `logo` |
+| Layout | `sidebar`, `columns`, `tabs`, `expander`, `form` with `form_submit_button` | `container`, `empty`, `popover`, `dialog`, `grid` |
+| Chat | `chat_message`, `chat_input` | `write_stream`: answers that appear word by word |
+| Status | `success`, `info`, `warning`, `error`, `progress`; a "Running..." sign appears by itself | `spinner` you call, `status`, `toast`, `balloons` |
+| Pages and state | `navigation`, `state` (`session_state`); a layer's `let` loads data once, like `cache_data` | `page_link`, `switch_page`, `query_params`, `rerun`, `fragment` |
+| Testing | `scarlit.draw_page(input)` runs `draw` in a Blood `test`, like `AppTest` | |
+| Other | Light and dark themes, a crash shown on the page with its line | `secrets`, `connection`, login, custom components, theme settings |
+
+Counted from [docs.streamlit.io](https://docs.streamlit.io/develop/api-reference) on 2026-12-29. Two
+differences go deeper than a missing command. A Scarlit app is compiled, so a code change takes a
+rebuild of about two seconds instead of none. And the page cannot hear from the app in the middle of a
+rerun yet, so there are no progress bars that move while one rerun works, and no streamed answers.
 
 ## How it works
 
@@ -391,6 +436,8 @@ with every rerun, so tabs are independent by design.
 - An upload is saved under a name Scarlit makes from its contents, inside the app's `.scarlit/uploads`
   folder, so a file's name cannot place it anywhere else. Uploads over 20 MB are refused.
 - The page script sets text with `textContent`, never `innerHTML`, so app text cannot become markup.
+- Only pages on this computer may show Scarlit in a frame, so another website cannot frame it and
+  trick you into clicking it (clickjacking).
 - Scarlit uses no TLS or cryptography: Blood's are not audited yet. It is a local development tool,
   not a production server.
 
@@ -400,10 +447,12 @@ Scarlit is early, and Blood itself is pre-release, so expect changes.
 
 - **Supported:** Blood 0.0.25, pinned in [workspace.blood](workspace.blood). CI runs `blood check` and
   `blood test` on Linux. Tested by hand on Windows 11. macOS should work but is untested.
-- **Rebuild time:** about 2 to 2.5 seconds from save to updated page on a laptop, almost all of it Blood's own build.
+- **Rebuild time:** about 1.5 to 2.5 seconds from save to updated page on a laptop, almost all of it
+  Blood's own build. The demo video shows the time it measured.
 - **Not yet:** a progress bar that moves while one rerun is still working, and chat answers that
   appear word by word. Both need the page to hear from the app in the middle of a rerun, and the
-  server answers one request at a time for now. Maps and camera input are not there either.
+  server answers one request at a time for now. [Compared with Streamlit](#compared-with-streamlit)
+  lists the rest.
 
 ## Developing Scarlit
 
@@ -416,7 +465,8 @@ blood test      # run all tests
 |---|---|
 | [scarlit/](scarlit/) | The library apps use: inputs, outputs, tables and CSV, and the JSON sent to the page |
 | [cli/](cli/) | The `scarlit` command: the server, the page script, reruns and rebuilds |
-| [examples/](examples/) | `hello` (one slider), `gallery` (everything), `sales` (the CSV demo), `air` (a dashboard), `explorer` (pages and uploads), `chat` (a local language model) |
+| [examples/](examples/) | The apps above, and `air` (a dashboard for a CSV that is not in the repository) |
+| [tools/](tools/) | The scripts that made the demo video and the dashboard's made-up data |
 
 [PLAN.md](PLAN.md) records the design and the decisions behind it.
 

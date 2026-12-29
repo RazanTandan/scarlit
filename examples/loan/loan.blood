@@ -1,0 +1,282 @@
+namespace loan
+
+// A loan calculator: pick the amount, the interest rate and the years, and see the monthly payment,
+// what the loan costs in interest, and how a little extra each month pays it off sooner.
+// No data file: everything is worked out on each rerun, in well under a millisecond.
+
+/// What the reader picked in the sidebar.
+priv struct Terms {
+    amount: f64
+    /// Interest per year, in percent.
+    rate: f64
+    years: i64
+    /// Paid on top of the monthly payment, every month.
+    extra: f64
+}
+
+/// One year of a loan: what went toward the loan, what went in interest, and what is still owed.
+@derive(Eq, Show)
+priv struct Year {
+    number: u64
+    principal: f64
+    interest: f64
+    balance: f64
+}
+
+/// A loan paid month by month until nothing is owed.
+priv struct Plan {
+    /// The monthly payment the bank asks for, without any extra.
+    payment: f64
+    /// How many months until it is paid off.
+    months: u64
+    /// All the interest paid.
+    interest: f64
+    years: Vec<Year>
+}
+
+const DOLLAR: str = "$$"
+
+layer App: scarlit.App {
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("Loan calculator")
+        ui.caption("Move a slider and everything follows. An estimate, not financial advice.")
+        let terms = ui.sidebar { ui => pick_terms(mut ui) }
+        if terms.amount <= 0.0 {
+            ui.warning("Enter an amount above 0 to see the loan.")
+            return
+        }
+        let plain = plan(terms.amount, terms.rate, terms.years, 0.0)
+        let faster = plan(terms.amount, terms.rate, terms.years, terms.extra)
+        draw_tiles(mut ui, terms, plain, faster)
+        draw_tabs(mut ui, terms, plain, faster)
+    }
+}
+
+priv fn pick_terms(mut ui: scarlit.Ui) -> Terms {
+    ui.header("The loan")
+    let amount = ui.number_input("Amount", default: 300000.0)
+    let rate = ui.decimal_slider("Interest rate (% a year)", 0.5, 12.0, step: 0.05, default: 5.5)
+    let years = ui.slider("Years", 5, 40, default: 25)
+    let extra = ui.decimal_slider("Extra each month", 0.0, 2000.0, step: 50.0, default: 200.0)
+    Terms { amount, rate, years, extra }
+}
+
+priv fn draw_tiles(mut ui: scarlit.Ui, terms: Terms, plain: Plan, faster: Plan) {
+    let paying_extra = faster.months < plain.months
+    let payment = money(plain.payment)
+    let interest = money(faster.interest)
+    let interest_saved = if paying_extra { "-${money(plain.interest - faster.interest)}" } else { "" }
+    let paid_off = short_duration(faster.months)
+    let sooner = if paying_extra { "-${short_duration(plain.months - faster.months)}" } else { "" }
+    ui.columns { ui =>
+        ui.column { ui => ui.metric("Monthly payment", payment.clone()) }
+        ui.column { ui => ui.metric("Total interest", interest.clone(), delta: interest_saved.clone(), lower_is_better: true) }
+        ui.column { ui => ui.metric("Paid off in", paid_off.clone(), delta: sooner.clone(), lower_is_better: true) }
+    }
+    if paying_extra {
+        ui.success("Paying ${money(terms.extra)} extra a month saves ${money(plain.interest - faster.interest)} in interest, and the loan is paid off ${duration(plain.months - faster.months)} sooner. In all you pay ${money(terms.amount + faster.interest)}.")
+    }
+}
+
+priv fn draw_tabs(mut ui: scarlit.Ui, terms: Terms, plain: Plan, faster: Plan) {
+    let labels = year_labels(plain.years.len())
+    let owed = owed_lines(terms, plain, faster)
+    let split = yearly_split(faster)
+    let split_labels = year_labels(faster.years.len())
+    let rest = faster.months % 12
+    let short_year = if rest == 0 { "" } else { "Year ${faster.years.len()} is shorter: the loan is paid off in its month $rest." }
+    let table = schedule_table(faster)
+    let csv = schedule_csv(faster)
+    ui.tabs { ui =>
+        ui.tab("Balance") { ui =>
+            ui.subheader("Still owed at the end of each year")
+            ui.line_chart_series(labels, owed)
+        }
+        ui.tab("Each year") { ui =>
+            ui.subheader("Where each year's payments go")
+            ui.area_chart_series(split_labels, split)
+            if !short_year.is_empty() { ui.caption(short_year) }
+        }
+        ui.tab("Schedule") { ui =>
+            ui.data_table(table, height: 320)
+            ui.download_button("Download as CSV", csv, "loan-schedule.csv")
+        }
+    }
+}
+
+/// Pays off `amount` at `rate` percent a year over `years`, with `extra` on top each month.
+priv fn plan(amount: f64, rate: f64, years: i64, extra: f64) -> Plan {
+    let monthly = rate / 100.0 / 12.0
+    let count = (years * 12).to_f64()
+    let payment = if monthly == 0.0 { amount / count } else { amount * monthly / (1.0 - std.f64.pow(1.0 + monthly, 0.0 - count)) }
+    let balance = amount
+    let months: u64 = 0
+    let interest_total: f64 = 0.0
+    let year = Year { number: 1, principal: 0.0, interest: 0.0, balance: amount }
+    let list: Vec<Year> = []
+    while balance > 0.005 && months.to_f64() < count {
+        let interest = balance * monthly
+        let toward = min_f64(payment + extra - interest, balance)
+        balance = balance - toward
+        interest_total = interest_total + interest
+        months = months + 1
+        year.principal = year.principal + toward
+        year.interest = year.interest + interest
+        if months % 12 == 0 || balance <= 0.005 {
+            year.balance = if balance > 0.005 { balance } else { 0.0 }
+            list.push(year)
+            year = Year { number: months / 12 + 1, principal: 0.0, interest: 0.0, balance }
+        }
+    }
+    Plan { payment, months, interest: interest_total, years: list }
+}
+
+/// What is still owed each year, with and without the extra payments.
+priv fn owed_lines(terms: Terms, plain: Plan, faster: Plan) -> Vec<scarlit.Series> {
+    let without: Vec<f64> = []
+    for y in plain.years { without.push(y.balance) }
+    if faster.months >= plain.months {
+        return [scarlit.Series { name: "Owed", values: without }]
+    }
+    let with_extra: Vec<f64> = []
+    for i in 0..plain.years.len() {
+        with_extra.push(if i < faster.years.len() { faster.years[i].balance } else { 0.0 })
+    }
+    [
+        scarlit.Series { name: "With ${money(terms.extra)} extra", values: with_extra },
+        scarlit.Series { name: "Without extra", values: without },
+    ]
+}
+
+/// Each year's payments, split into what paid off the loan and what went in interest.
+priv fn yearly_split(p: Plan) -> Vec<scarlit.Series> {
+    let principal: Vec<f64> = []
+    let interest: Vec<f64> = []
+    for y in p.years {
+        principal.push(y.principal)
+        interest.push(y.interest)
+    }
+    [scarlit.Series { name: "Paid off the loan", values: principal }, scarlit.Series { name: "Interest", values: interest }]
+}
+
+priv fn schedule_table(p: Plan) -> scarlit.Table {
+    let rows: Vec<Vec<str>> = []
+    for y in p.years {
+        rows.push(["${y.number}", whole(y.principal), whole(y.interest), whole(y.balance)])
+    }
+    scarlit.Table { columns: ["Year", "Paid off the loan", "Interest", "Still owed"], rows }
+}
+
+priv fn schedule_csv(p: Plan) -> str {
+    let text = "Year,Paid off the loan,Interest,Still owed\n"
+    for y in p.years {
+        text.push("${y.number},${whole(y.principal)},${whole(y.interest)},${whole(y.balance)}\n")
+    }
+    text
+}
+
+/// "1", "2", ... for a chart of `count` years.
+priv fn year_labels(count: u64) -> Vec<str> {
+    let labels: Vec<str> = []
+    for i in 0..count { labels.push("${i + 1}") }
+    labels
+}
+
+/// 40 months as "3 years 4 months".
+priv fn duration(months: u64) -> str {
+    let years = months / 12
+    let rest = months % 12
+    let year_words = if years == 1 { "1 year" } else { "$years years" }
+    if rest == 0 { return year_words }
+    let month_words = if rest == 1 { "1 month" } else { "$rest months" }
+    if years == 0 { month_words } else { "$year_words $month_words" }
+}
+
+/// 40 months as "3 yrs 4 mos", short enough for a tile.
+priv fn short_duration(months: u64) -> str {
+    let years = months / 12
+    let rest = months % 12
+    let year_words = if years == 1 { "1 yr" } else { "$years yrs" }
+    if rest == 0 { return year_words }
+    let month_words = if rest == 1 { "1 mo" } else { "$rest mos" }
+    if years == 0 { month_words } else { "$year_words $month_words" }
+}
+
+/// 1234.5 as "$1,235".
+priv fn money(x: f64) -> str {
+    "$DOLLAR${with_commas(rounded(x))}"
+}
+
+/// 1234.5 as "1235", for tables and files.
+priv fn whole(x: f64) -> str {
+    "${rounded(x)}"
+}
+
+priv fn rounded(x: f64) -> i64 {
+    if x < 0.0 { (x - 0.5).to_i64() } else { (x + 0.5).to_i64() }
+}
+
+priv fn min_f64(a: f64, b: f64) -> f64 {
+    if a < b { a } else { b }
+}
+
+/// `1234567` as `1,234,567`.
+priv fn with_commas(n: i64) -> str {
+    if n < 0 { return "-${with_commas(0 - n)}" }
+    if n < 1000 { return "$n" }
+    let last = n % 1000
+    let zeros = if last < 10 { "00" } else if last < 100 { "0" } else { "" }
+    "${with_commas(n / 1000)},$zeros$last"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+
+// Tests
+
+test "the monthly payment matches the usual formula" {
+    // 300,000 at 6% over 30 years is 1,798.65 a month.
+    let p = plan(300000.0, 6.0, 30, 0.0)
+    assert rounded(p.payment * 100.0) == 179865
+    assert p.months == 360
+    assert p.years.len() == 30
+    assert p.years[29].balance == 0.0
+}
+
+test "a loan at no interest is the amount split evenly" {
+    let p = plan(120000.0, 0.0, 10, 0.0)
+    assert rounded(p.payment) == 1000
+    assert rounded(p.interest) == 0
+    assert p.months == 120
+}
+
+test "paying extra pays the loan off sooner, for less interest" {
+    let plain = plan(300000.0, 6.0, 30, 0.0)
+    let faster = plan(300000.0, 6.0, 30, 200.0)
+    assert faster.months < plain.months
+    assert faster.interest < plain.interest
+    assert faster.years[faster.years.len() - 1].balance == 0.0
+}
+
+test "durations and money read naturally" {
+    assert duration(40) == "3 years 4 months"
+    assert duration(12) == "1 year"
+    assert duration(1) == "1 month"
+    assert short_duration(245) == "20 yrs 5 mos"
+    assert money(1234567.4) == "$$1,234,567"
+}
+
+test "the page opens on the default loan, with the extra's saving" {
+    let page = provide { App } { scarlit.draw_page(scarlit.Input.empty()) }
+    let text = std.json.encode(page)
+    assert text.contains("Paying $$200 extra a month saves")
+    assert text.contains("With $$200 extra")
+}
+
+test "an amount of 0 asks for a real one" {
+    let page = provide { App } { scarlit.draw_page(scarlit.Input.empty().with("number_input:Amount", "0")) }
+    assert std.json.encode(page).contains("Enter an amount above 0")
+}

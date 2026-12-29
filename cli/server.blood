@@ -24,7 +24,7 @@ pub layer Server(port: u16): http.App needs { Rerun, Builds, Uploads } {
             ROUTE_RERUN => answer_rerun(req)
             ROUTE_VERSION => json_response(200, std.json.encode(VersionAnswer { version: Builds.refresh() }))
             ROUTE_UPLOAD => answer_upload(req)
-            _ => http.Response.text(200, page_html()).with_content_type("text/html; charset=utf-8")
+            _ => page_response()
         }
     }
 }
@@ -77,6 +77,16 @@ priv fn answer_upload(req: http.Request) -> http.Response needs { Uploads } {
         std.sys.IoError { .. } => return json_response(500, error_json("Scarlit could not save the file in the app's folder."))
     }
     json_response(200, std.json.encode(UploadAnswer { path }))
+}
+
+/// Only pages on this computer may show Scarlit inside a frame. That stops another website from
+/// framing it and tricking a click on it (clickjacking).
+pub const FRAME_ANCESTORS: str = "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*"
+
+priv fn page_response() -> http.Response {
+    http.Response.text(200, page_html())
+        .with_content_type("text/html; charset=utf-8")
+        .with_header("Content-Security-Policy", FRAME_ANCESTORS)
 }
 
 priv fn json_response(status: u16, json: str) -> http.Response {

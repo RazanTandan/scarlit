@@ -1,0 +1,357 @@
+namespace dashboard
+
+// A sales dashboard for a made-up bike shop: filters in the sidebar, the year in four tiles, and
+// charts and a table in tabs. The numbers in sales.csv are invented for this demo.
+
+/// One row of sales.csv: what one region sold of one product in one month.
+@derive(Eq, Show)
+priv struct Sale {
+    /// Such as "2026-03".
+    month: str
+    area: str
+    product: str
+    orders: f64
+    revenue: f64
+}
+
+/// sales.csv as the dashboard uses it, or why it could not be read.
+priv enum SalesFile {
+    Ready { sales: Vec<Sale> }
+    Failed { message: str }
+}
+
+/// What the reader picked in the sidebar.
+priv struct Filters {
+    year: str
+    regions: Vec<str>
+    product: str
+}
+
+const ALL_PRODUCTS: str = "All products"
+const DOLLAR: str = "$$"
+
+priv fn regions() -> Vec<str> {
+    ["North", "South", "East", "West"]
+}
+
+priv fn products() -> Vec<str> {
+    ["Bikes", "Scooters", "Parts"]
+}
+
+priv fn month_names() -> Vec<str> {
+    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+}
+
+layer App: scarlit.App needs { std.sys.Fs } {
+    // Read once, when the app starts. Scarlit starts the app again when sales.csv changes.
+    let file: SalesFile = read_sales("sales.csv")
+
+    fn draw(mut ui: scarlit.Ui) {
+        ui.title("Bike shop sales")
+        match file {
+            .Ready { sales } => draw_dashboard(mut ui, sales)
+            .Failed { message } => ui.error(message)
+        }
+    }
+}
+
+priv fn read_sales(path: str) -> SalesFile needs { std.sys.Fs } {
+    try {
+        let table = scarlit.read_csv(path)?
+        let months = table.column("Month")?
+        let places = table.column("Region")?
+        let goods = table.column("Product")?
+        let orders = table.numbers("Orders")?
+        let revenue = table.numbers("Revenue")?
+        let sales: Vec<Sale> = []
+        for i in 0..months.len() {
+            sales.push(Sale {
+                month: months[i].clone(), area: places[i].clone(), product: goods[i].clone(),
+                orders: orders[i], revenue: revenue[i],
+            })
+        }
+        SalesFile.Ready { sales }
+    } catch {
+        scarlit.LoadError { message } => SalesFile.Failed { message }
+    }
+}
+
+priv fn draw_dashboard(mut ui: scarlit.Ui, sales: Vec<Sale>) {
+    let pick = ui.sidebar { ui => pick_filters(mut ui) }
+    let product_words = if pick.product == ALL_PRODUCTS { "all products" } else { pick.product.lower() }
+    ui.caption("${pick.year}, ${product_words}, in ${list_words(pick.regions)}. Made-up numbers for this demo.")
+    if pick.regions.is_empty() {
+        ui.info("Pick at least one region in the sidebar.")
+        return
+    }
+    let now = picked(sales, pick.year, pick)
+    let year_before = "${year_number(pick.year) - 1}"
+    let before = picked(sales, year_before, pick)
+    draw_tiles(mut ui, now, before, year_before)
+    let trend = revenue_by_region(now, pick.regions)
+    let mix = revenue_by_product(now, pick.regions)
+    let table = sales_table(now)
+    let csv = sales_csv(now)
+    let file_name = "bike-shop-${pick.year}.csv"
+    ui.tabs { ui =>
+        ui.tab("Trend") { ui =>
+            ui.subheader("Revenue by month")
+            ui.line_chart_series(month_names(), trend)
+        }
+        ui.tab("Products") { ui =>
+            ui.subheader("Revenue by region and product")
+            ui.bar_chart_series(pick.regions, mix, stacked: true)
+        }
+        ui.tab("Table") { ui =>
+            ui.data_table(table, height: 320)
+            ui.download_button("Download as CSV", csv, file_name)
+        }
+    }
+    ui.expander("About this data") { ui =>
+        ui.markdown("A made-up bike shop with **4 regions** and **3 products**, month by month for 2025 and 2026. Sales peak in summer. East grows fastest; West shrinks a little.\n\nThe app reads `sales.csv` once, when it starts, and every rerun filters it in memory.")
+    }
+}
+
+priv fn pick_filters(mut ui: scarlit.Ui) -> Filters {
+    ui.header("Filters")
+    let year = ui.radio("Year", ["2026", "2025"])
+    let places = ui.multiselect("Regions", regions(), default: regions())
+    let choices: Vec<str> = [ALL_PRODUCTS, "Bikes", "Scooters", "Parts"]
+    let product = ui.dropdown("Product", choices)
+    Filters { year, regions: places, product }
+}
+
+/// The year's revenue, orders, average order and best month, each against the year before when
+/// the data has it.
+priv fn draw_tiles(mut ui: scarlit.Ui, now: Vec<Sale>, before: Vec<Sale>, year_before: str) {
+    let revenue = total_revenue(now)
+    let orders = total_orders(now)
+    let average = if orders > 0.0 { revenue / orders } else { 0.0 }
+    let revenue_text = "$DOLLAR${with_commas(revenue.to_i64())}"
+    let orders_text = with_commas(orders.to_i64())
+    let average_text = "$DOLLAR${with_commas((average + 0.5).to_i64())}"
+    let best = best_month(now)
+    let has_before = !before.is_empty()
+    let revenue_change = if has_before { change(revenue, total_revenue(before), year_before) } else { "" }
+    let orders_change = if has_before { change(orders, total_orders(before), year_before) } else { "" }
+    let before_orders = total_orders(before)
+    let before_average = if before_orders > 0.0 { total_revenue(before) / before_orders } else { 0.0 }
+    let average_change = if has_before { change(average, before_average, year_before) } else { "" }
+    ui.columns { ui =>
+        ui.column { ui => ui.metric("Revenue", revenue_text.clone(), delta: revenue_change.clone()) }
+        ui.column { ui => ui.metric("Orders", orders_text.clone(), delta: orders_change.clone()) }
+        ui.column { ui => ui.metric("Average order", average_text.clone(), delta: average_change.clone()) }
+        ui.column { ui => ui.metric("Best month", best.clone()) }
+    }
+}
+
+/// The sales of `year` that match the filters.
+priv fn picked(sales: Vec<Sale>, year: str, pick: Filters) -> Vec<Sale> {
+    let out: Vec<Sale> = []
+    for s in sales {
+        let product_ok = pick.product == ALL_PRODUCTS || s.product == pick.product
+        if s.month.starts_with("$year-") && product_ok && has(pick.regions, s.area) {
+            out.push(s.clone())
+        }
+    }
+    out
+}
+
+/// One line per region: its revenue in each month.
+priv fn revenue_by_region(sales: Vec<Sale>, places: Vec<str>) -> Vec<scarlit.Series> {
+    let lines: Vec<scarlit.Series> = []
+    for place in places {
+        let values: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for s in sales {
+            if s.area == place {
+                let m = month_index(s.month)
+                values[m] = values[m] + s.revenue
+            }
+        }
+        lines.push(scarlit.Series { name: place.clone(), values })
+    }
+    lines
+}
+
+/// One series per product: its revenue in each region, for a stacked bar chart.
+priv fn revenue_by_product(sales: Vec<Sale>, places: Vec<str>) -> Vec<scarlit.Series> {
+    let stacks: Vec<scarlit.Series> = []
+    for product in products() {
+        let values: Vec<f64> = []
+        let any = false
+        for place in places {
+            let sum: f64 = 0.0
+            for s in sales {
+                if s.product == product && s.area == place { sum = sum + s.revenue }
+            }
+            if sum > 0.0 { any = true }
+            values.push(sum)
+        }
+        if any { stacks.push(scarlit.Series { name: product.clone(), values }) }
+    }
+    stacks
+}
+
+priv fn sales_table(sales: Vec<Sale>) -> scarlit.Table {
+    let rows: Vec<Vec<str>> = []
+    for s in sales {
+        rows.push([s.month.clone(), s.area.clone(), s.product.clone(), "${s.orders.to_i64()}", "${s.revenue.to_i64()}"])
+    }
+    scarlit.Table { columns: ["Month", "Region", "Product", "Orders", "Revenue"], rows }
+}
+
+priv fn sales_csv(sales: Vec<Sale>) -> str {
+    let text = "Month,Region,Product,Orders,Revenue\n"
+    for s in sales {
+        text.push("${s.month},${s.area},${s.product},${s.orders.to_i64()},${s.revenue.to_i64()}\n")
+    }
+    text
+}
+
+priv fn total_revenue(sales: Vec<Sale>) -> f64 {
+    let sum: f64 = 0.0
+    for s in sales { sum = sum + s.revenue }
+    sum
+}
+
+priv fn total_orders(sales: Vec<Sale>) -> f64 {
+    let sum: f64 = 0.0
+    for s in sales { sum = sum + s.orders }
+    sum
+}
+
+/// The name of the month with the most revenue, or "None" with no sales.
+priv fn best_month(sales: Vec<Sale>) -> str {
+    if sales.is_empty() { return "None" }
+    let sums: Vec<f64> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for s in sales {
+        let m = month_index(s.month)
+        sums[m] = sums[m] + s.revenue
+    }
+    let best: u64 = 0
+    for m in 0..12 {
+        if sums[m] > sums[best] { best = m }
+    }
+    month_names()[best].clone()
+}
+
+/// "2026-03" as 2, the index of March.
+priv fn month_index(month: str) -> u64 {
+    let parts = month.split("-")
+    if parts.len() != 2 { return 0 }
+    let n = std.num.parse_u64(parts[1]) catch { _ => return 0 }
+    if n >= 1 && n <= 12 { n - 1 } else { 0 }
+}
+
+priv fn year_number(year: str) -> u64 {
+    std.num.parse_u64(year) catch { _ => 0 }
+}
+
+/// The change from `before` to `now` in percent, such as "+6.9% on 2025".
+priv fn change(now: f64, before: f64, year_before: str) -> str {
+    if before == 0.0 { return "" }
+    let percent = (now - before) / before * 100.0
+    let sign = if percent >= 0.0 { "+" } else { "" }
+    "$sign${one_decimal(percent)}% on $year_before"
+}
+
+priv fn has(list: Vec<str>, item: str) -> bool {
+    for x in list {
+        if x == item { return true }
+    }
+    false
+}
+
+/// ["North", "East", "West"] as "North, East and West".
+priv fn list_words(items: Vec<str>) -> str {
+    if items.is_empty() { return "no region" }
+    if items.len() == regions().len() { return "every region" }
+    let text = items[0].clone()
+    for i in 1..items.len() {
+        text = if i == items.len() - 1 { "$text and ${items[i]}" } else { "$text, ${items[i]}" }
+    }
+    text
+}
+
+/// `x` rounded to one decimal place, such as `-3.5` or `12.0`.
+priv fn one_decimal(x: f64) -> str {
+    let tenths = if x < 0.0 { (x * 10.0 - 0.5).to_i64() } else { (x * 10.0 + 0.5).to_i64() }
+    let sign = if tenths < 0 { "-" } else { "" }
+    let size = if tenths < 0 { 0 - tenths } else { tenths }
+    "$sign${size / 10}.${size % 10}"
+}
+
+/// `1234567` as `1,234,567`.
+priv fn with_commas(n: i64) -> str {
+    if n < 0 { return "-${with_commas(0 - n)}" }
+    if n < 1000 { return "$n" }
+    let last = n % 1000
+    let zeros = if last < 10 { "00" } else if last < 100 { "0" } else { "" }
+    "${with_commas(n / 1000)},$zeros$last"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        scarlit.render()
+    }
+}
+
+// Tests
+
+const SMALL: str = "Month,Region,Product,Orders,Revenue\n2025-01,North,Bikes,10,1000\n2026-01,North,Bikes,12,1300\n2026-07,North,Parts,100,2500\n2026-07,South,Bikes,5,600\n"
+
+priv fn page_with(input: scarlit.Input) -> scarlit.Page needs { std.sys.Fs } {
+    std.sys.Fs.write("sales.csv", std.bytes.of_str(SMALL)) ?? ()
+    provide { App } { scarlit.draw_page(input) }
+}
+
+priv fn metric(page: scarlit.Page, label: str) -> scarlit.Element {
+    let text = std.json.encode(page)
+    for el in all_elements(page.elements) {
+        if el.kind == .Metric && el.label == label { return el.clone() }
+    }
+    scarlit.Element { kind: .Text, text: "no metric called $label in $text" }
+}
+
+priv fn all_elements(elements: Vec<scarlit.Element>) -> Vec<scarlit.Element> {
+    let out: Vec<scarlit.Element> = []
+    for el in elements {
+        out.push(el.clone())
+        for inner in all_elements(el.children) { out.push(inner.clone()) }
+    }
+    out
+}
+
+test "the year's tiles compare with the year before" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty())
+        let revenue = metric(page, "Revenue")
+        assert revenue.text == "$$4,400"
+        assert revenue.delta == "+340.0% on 2025"
+        assert metric(page, "Orders").text == "117"
+        assert metric(page, "Best month").text == "Jul"
+    }
+}
+
+test "2025 has no year before it, so its tiles show no change" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty().with("radio:Year", "2025"))
+        assert metric(page, "Revenue").text == "$$1,000"
+        assert metric(page, "Revenue").delta == ""
+    }
+}
+
+test "the filters pick regions and a product" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty().with("multiselect:Regions", r#"["North"]"#).with("dropdown:Product", "Bikes"))
+        assert metric(page, "Revenue").text == "$$1,300"
+        assert std.json.encode(page).contains("2026, bikes, in North.")
+    }
+}
+
+test "no region picked asks for one" {
+    provide { std.sys.MemFs } {
+        let page = page_with(scarlit.Input.empty().with("multiselect:Regions", "[]"))
+        assert std.json.encode(page).contains("Pick at least one region in the sidebar.")
+    }
+}

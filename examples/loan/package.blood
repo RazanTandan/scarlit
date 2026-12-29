@@ -1,0 +1,8 @@
+Package {
+    name: "loan"
+    version: "0.1.0"
+    entry: "loan.main"
+    deps: [
+        Dep { name: "scarlit", caps: [.Env, .Fs, .Stdio] }
+    ]
+}

@@ -343,3 +343,30 @@ every function. Each phase ends with a working demo and waits for approval.
 - **Checked in a real browser:** 17 checks on the chat example against a fake Ollama (the running sign,
   the whole conversation sent, a missing model explained, the theme kept after a reload) and 23 on the
   explorer (pages, Back, a bookmark, a real file upload, progress, the server refusing a form upload).
+
+## Phase 11 notes (2026-12-29)
+
+- **Two new demo apps.** `examples/dashboard` is a sales dashboard for a made-up bike shop. Its
+  `sales.csv` comes from `tools/make-sales.mjs` with a fixed seed, and the app says the numbers are made up.
+  `examples/loan` is a loan calculator with no data file, where the payment formula has a test against
+  a known value (300,000 at 6% over 30 years is 1,798.65 a month). With `examples/chat`, these are the
+  three demos. The chat app is not in the video: this machine has no local model, and showing a fake
+  model's answers as AI would mislead.
+- **What the demos showed was missing, and was fixed:**
+  - `slider` and `decimal_slider` take `default:`. Without it they still start at `min`; the default's
+    own default is the smallest number, which clamps to `min`, so there is no special case.
+  - Chart numbers get thousands commas from 10,000 up. Below that they don't, so years stay "2025".
+  - The sidebar stays in view while the page scrolls, and scrolls by itself when it is taller.
+- **The video is recorded from the real apps.** `tools/demo-video/record.mjs` serves each app, opens a
+  studio page in headless Edge (the app's code on the left, the app in a frame on the right), and drives it
+  with real mouse events: a drawn cursor moves, then the real element under it is clicked or dragged.
+  It writes the real edit to `dashboard.blood`, waits for the page to change, shows the measured time
+  (1.4 to 1.7 s across runs), and puts the file back. Frames come from the screencast with their
+  timestamps, so ffmpeg plays each for as long as it was on screen. Headless Edge throttles timers in a
+  page it thinks is in the background, so the browser runs with background throttling off.
+- **Framing is limited to this computer.** The page now sends
+  `Content-Security-Policy: frame-ancestors 'self' http://127.0.0.1:* http://localhost:*`. Another website
+  can no longer frame Scarlit and trick a click (clickjacking); the local studio still can.
+- **Coverage against Streamlit:** 46 of about 115 commands in Streamlit's API reference (read on
+  2026-12-29), with the table in the README. The two deeper differences are the rebuild after a code
+  change, and no messages from the app in the middle of a rerun.

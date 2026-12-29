@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scarlit studio</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #121317; font-family: "Segoe UI", system-ui, sans-serif; color: #e8e8e8; overflow: hidden; }
+  #stage { position: absolute; inset: 22px 22px 84px 22px; display: flex; gap: 18px; }
+  .window { border-radius: 10px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,0.55); display: flex; flex-direction: column; min-width: 0; }
+  .bar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; flex: none; font-size: 13px; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #4a4d55; }
+  #editor { width: 560px; flex: none; background: #1b1d22; }
+  #editor .bar { background: #24272e; color: #c9ccd3; }
+  #editor .tab { margin-left: 10px; padding: 5px 12px; background: #1b1d22; border-radius: 6px 6px 0 0; align-self: flex-end; }
+  #code { flex: 1; padding: 12px 0; font: 14.5px/22px "Cascadia Mono", Consolas, monospace; white-space: pre; overflow: hidden; }
+  .line { display: flex; }
+  .num { width: 46px; text-align: right; padding-right: 14px; color: #5b5f69; flex: none; }
+  .kw { color: #f07178; } .str { color: #c3e88d; } .com { color: #6d7484; font-style: italic; }
+  .ty { color: #82aaff; } .nb { color: #f78c6c; }
+  .sel { background: #3a4a6b; }
+  .caret { display: inline-block; width: 2px; height: 18px; background: #ffcc66; vertical-align: -3px; margin-right: -2px; }
+  .changed { background: rgba(255, 204, 102, 0.10); }
+  #browser { flex: 1; background: #fff; }
+  #browser .bar { background: #e9eaee; color: #444; }
+  #browser .url { flex: 1; margin-left: 12px; background: #fff; border-radius: 15px; padding: 5px 14px; color: #333; font-size: 13px; }
+  iframe { border: 0; flex: 1; width: 100%; background: #fff; }
+  #caption { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; display: flex; align-items: center; justify-content: center;
+             font-size: 27px; font-weight: 600; letter-spacing: 0.1px; color: #f3f3f3; transition: opacity 0.25s; }
+  #caption b { color: #ff6b6b; font-weight: 700; }
+  #caption code { font-family: "Cascadia Mono", Consolas, monospace; font-size: 24px; color: #ffcc66; }
+  #cursor { position: absolute; left: 0; top: 0; width: 26px; height: 26px; pointer-events: none; z-index: 10;
+            transform: translate(800px, 500px); filter: drop-shadow(0 2px 3px rgba(0,0,0,0.5)); }
+  #ripple { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 3px solid #ff6b6b;
+            pointer-events: none; opacity: 0; z-index: 9; }
+  #keys { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); z-index: 11; display: flex; gap: 10px; opacity: 0;
+          transition: opacity 0.2s; }
+  #keys span { background: #2b2e36; border: 1px solid #4a4e58; border-bottom-width: 4px; border-radius: 10px; padding: 12px 22px;
+               font-size: 30px; font-weight: 600; color: #fff; }
+  #end { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+  #end h1 { font-size: 96px; margin: 0; color: #fff; letter-spacing: -1px; }
+  #end h1 span { color: #e5534b; }
+  #end p { margin: 0; font-size: 30px; color: #c9ccd3; }
+  #end .link { font-family: "Cascadia Mono", Consolas, monospace; font-size: 28px; color: #ffcc66; margin-top: 18px; }
+  #end .small { font-size: 18px; color: #7d828d; margin-top: 26px; }
+  body.browser-only #editor { display: none; }
+  body.browser-only #browser { flex: none; width: 1260px; margin: 0 auto; }
+  body.end #stage, body.end #caption { display: none; }
+  body.end #end { display: flex; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="editor" class="window">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="tab" id="tab">dashboard.blood</span></div>
+    <div id="code"></div>
+  </div>
+  <div id="browser" class="window">
+    <div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">127.0.0.1:8501</span></div>
+    <iframe id="app"></iframe>
+  </div>
+</div>
+<div id="caption"></div>
+<div id="keys"></div>
+<div id="ripple"></div>
+<svg id="cursor" viewBox="0 0 24 24"><path d="M3 2 L3 19 L7.6 14.8 L10.6 21.5 L13.4 20.3 L10.5 13.7 L16.8 13.6 Z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>
+<div id="end">
+  <h1>Scar<span>lit</span></h1>
+  <p>Interactive web apps from one Blood file</p>
+  <p>Inputs, charts, tables, pages, uploads, chat. Live reload.</p>
+  <div class="link">github.com/RazanTandan/scarlit</div>
+  <div class="small">Inspired by Streamlit, not affiliated with it.</div>
+</div>
+<script>
+  var studio = (function () {
+    var cursor = { x: 800, y: 500 };
+    var lines = [], first = 1, edit = null;
+    var KEYWORDS = /^(fn|let|if|else|match|return|priv|pub|layer|for|in|needs|struct|enum|const|try|catch|is|provide|test|while|namespace)$/;
+
+    function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+    // One line of Blood, coloured, built with text nodes only.
+    function paint(parent, text) {
+      var pattern = /(\/\/.*$)|("(?:[^"\\]|\\.)*")|\b([A-Za-z_][A-Za-z0-9_]*)\b|\b(\d+(?:\.\d+)?)\b/g, last = 0, m;
+      while ((m = pattern.exec(text))) {
+        parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var cls = m[1] ? "com" : m[2] ? "str" : m[4] ? "nb" : KEYWORDS.test(m[3]) ? "kw" : /^[A-Z]/.test(m[3]) ? "ty" : "";
+        var span = document.createElement("span");
+        if (cls) { span.className = cls; }
+        span.textContent = m[0];
+        parent.appendChild(span);
+        last = pattern.lastIndex;
+      }
+      parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+
+    function render() {
+      var box = document.getElementById("code");
+      box.replaceChildren();
+      lines.forEach(function (text, i) {
+        var row = box.appendChild(document.createElement("div"));
+        row.className = "line";
+        var num = row.appendChild(document.createElement("span"));
+        num.className = "num";
+        num.textContent = String(first + i);
+        var body = row.appendChild(document.createElement("span"));
+        if (edit && edit.line === i) {
+          if (edit.changed) { row.className += " changed"; }
+          paint(body, text.slice(0, edit.start));
+          if (edit.selected) {
+            var sel = body.appendChild(document.createElement("span"));
+            sel.className = "sel";
+            paint(sel, text.slice(edit.start, edit.end));
+          } else {
+            paint(body, text.slice(edit.start, edit.end));
+          }
+          if (edit.caret) { body.appendChild(document.createElement("span")).className = "caret"; }
+          paint(body, text.slice(edit.end));
+        } else {
+          paint(body, text);
+        }
+      });
+    }
+
+    return {
+      setup: function (options) {
+        document.body.className = options.layout === "browser" ? "browser-only" : options.layout === "end" ? "end" : "";
+        if (options.file) { document.getElementById("tab").textContent = options.file; }
+        if (options.code) { lines = options.code.split("\n").slice(options.first - 1, options.first - 1 + 32); first = options.first; render(); }
+        if (options.url) {
+          var frame = document.getElementById("app");
+          return new Promise(function (resolve) { frame.onload = function () { setTimeout(resolve, 1500); }; frame.src = options.url; });
+        }
+        return Promise.resolve();
+      },
+      caption: function (html) {
+        var box = document.getElementById("caption");
+        box.style.opacity = 0;
+        return sleep(250).then(function () {
+          box.replaceChildren();
+          var line = box.appendChild(document.createElement("span"));
+          // The captions are ours, written in record.mjs: <b> and <code> only.
+          html.split(/(<b>.*?<\/b>|<code>.*?<\/code>)/).forEach(function (part) {
+            var m = /^<(b|code)>(.*)<\/\1>$/.exec(part);
+            if (m) { line.appendChild(document.createElement(m[1])).textContent = m[2]; }
+            else { line.appendChild(document.createTextNode(part)); }
+          });
+          box.style.opacity = 1;
+        });
+      },
+      // Where a word on a shown line of code is.
+      codePos: function (lineNumber, word) {
+        var row = document.getElementById("code").children[lineNumber - first];
+        var r = row.getBoundingClientRect();
+        var column = lines[lineNumber - first].indexOf(word) + word.length / 2;
+        return { x: r.left + 46 + column * 8.0, y: r.top + r.height / 2 };
+      },
+      cursorTo: function (x, y, ms) {
+        var from = { x: cursor.x, y: cursor.y }, start = performance.now(), el = document.getElementById("cursor");
+        return new Promise(function (resolve) {
+          function step(now) {
+            var t = Math.min(1, (now - start) / ms), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            cursor.x = from.x + (x - from.x) * e;
+            cursor.y = from.y + (y - from.y) * e;
+            el.style.transform = "translate(" + (cursor.x - 3) + "px," + (cursor.y - 2) + "px)";
+            if (t < 1) { setTimeout(function () { step(performance.now()); }, 16); } else { resolve(); }
+          }
+          step(performance.now());
+        });
+      },
+      pulse: function () {
+        var r = document.getElementById("ripple");
+        r.style.left = cursor.x + "px";
+        r.style.top = cursor.y + "px";
+        r.animate([{ opacity: 0.9, transform: "scale(0.4)" }, { opacity: 0, transform: "scale(1.4)" }], { duration: 450, easing: "ease-out" });
+      },
+      select: function (lineNumber, word) {
+        var i = lineNumber - first, start = lines[i].indexOf(word);
+        edit = { line: i, start: start, end: start + word.length, selected: true, caret: false, changed: false };
+        render();
+      },
+      type: function (text) {
+        var i = edit.line;
+        lines[i] = lines[i].slice(0, edit.start) + lines[i].slice(edit.end);
+        edit.end = edit.start;
+        edit.selected = false;
+        edit.caret = true;
+        edit.changed = true;
+        render();
+        var chars = text.split("");
+        return chars.reduce(function (p, ch) {
+          return p.then(function () {
+            return sleep(110).then(function () {
+              lines[i] = lines[i].slice(0, edit.end) + ch + lines[i].slice(edit.end);
+              edit.end += 1;
+              edit.start = edit.end;
+              document.getElementById("tab").textContent = document.getElementById("tab").textContent.replace(/ ●$/, "") + " ●";
+              render();
+            });
+          });
+        }, Promise.resolve());
+      },
+      keys: function (names, ms) {
+        var box = document.getElementById("keys");
+        box.replaceChildren();
+        names.forEach(function (n) { box.appendChild(document.createElement("span")).textContent = n; });
+        box.style.opacity = 1;
+        return sleep(ms).then(function () { box.style.opacity = 0; });
+      },
+      saved: function () {
+        var tab = document.getElementById("tab");
+        tab.textContent = tab.textContent.replace(/ ●$/, "");
+        edit.caret = false;
+        render();
+      },
+      hideCursor: function () { document.getElementById("cursor").style.display = "none"; },
+    };
+  })();
+</script>
+</body>
+</html>
