@@ -42,20 +42,21 @@ layer App: scarlit.App needs { std.sys.Fs } {
 ```
 
 `draw` runs from top to bottom every time an input changes, and each input returns its current
-value, so an app reads like a script. The full version is [examples/sales](examples/sales/sales.blood).
+value, so an app reads like a script. This is the core of [examples/sales/sales.blood](examples/sales/sales.blood);
+a complete file also ends with the short `main` function shown in [Use it in your own project](#use-it-in-your-own-project).
 
 ## Quick start
 
-Install [Blood 0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25). On Linux or macOS:
+Install [Blood 0.0.25](https://github.com/anomalyco/blood/tree/v0.0.25). Blood needs Clang 16 or newer on Linux
+(on Ubuntu 24.04: `sudo apt install clang`) and the Xcode Command Line Tools on macOS. Then:
 
 ```sh
 curl -fsSLO https://github.com/anomalyco/blood/raw/v0.0.25/tools/install/install.sh
 sh install.sh --version 0.0.25
-export PATH="$HOME/.blood/bin:$PATH"
+export PATH="$HOME/.blood/bin:$PATH"    # to keep it, add this line to ~/.bashrc (or ~/.zshrc on macOS)
 ```
 
-Linux also needs Clang 16 or newer; on macOS the Xcode Command Line Tools are enough. Windows
-support in Blood is experimental: see [Blood's Windows guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/windows-bootstrap.md).
+On Windows, Blood is experimental: see [Blood's Windows guide](https://github.com/anomalyco/blood/blob/v0.0.25/docs/windows-bootstrap.md).
 
 Then run the demo:
 
@@ -66,8 +67,10 @@ blood pkg fetch
 blood run scarlit.cli.main -- run examples/sales
 ```
 
-Your browser opens http://127.0.0.1:8501/. Edit [examples/sales/sales.blood](examples/sales/sales.blood)
-and save: the page rebuilds and keeps your choices. The first run compiles Scarlit and takes a little longer.
+The first run compiles Scarlit, which can take a few minutes. Then your browser opens
+http://127.0.0.1:8501/ (on WSL, open that address in your Windows browser). Change the title in
+`ui.title("My Sales")` in [examples/sales/sales.blood](examples/sales/sales.blood) and save: the page
+rebuilds in about two seconds and keeps your choices.
 
 ## Features
 
