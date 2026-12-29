@@ -42,6 +42,16 @@ pub struct UploadedFile {
     pub size: u64
 }
 
+/// Reads an uploaded CSV file into a `Table`. Its error messages name the file as the reader knows
+/// it, not as Scarlit saved it.
+pub fn UploadedFile.read_csv(f: UploadedFile) -> Table needs { std.sys.Fs } fails { LoadError } {
+    let bytes = std.sys.Fs.read(f.path) catch {
+        // Scarlit empties the uploads folder when it starts, so a tab open from before has lost it.
+        std.sys.IoError { .. } => fail LoadError { message: "Could not read ${f.name}. Upload it again." }
+    }
+    parse_csv(f.name, bytes.view_of())?
+}
+
 /// Where uploads are saved, relative to the app's folder. Hidden folders are not watched, so an
 /// upload does not restart the app.
 pub const UPLOADS_FOLDER: str = ".scarlit/uploads"
@@ -51,7 +61,8 @@ pub const LARGEST_UPLOAD_BYTES: u64 = 20 * 1024 * 1024
 
 /// Optional settings for `file_uploader`.
 pub struct FileUploaderSettings {
-    /// The file types to accept, by extension without the dot, such as `["csv", "txt"]`. Empty for any.
+    /// The file types to accept, by extension, such as `["csv", "txt"]`. A leading dot and capitals are
+    /// fine: `".CSV"` means `"csv"`. Empty for any.
     pub types: Vec<str> = []
     pub key: str = ""
 }
@@ -60,8 +71,9 @@ pub struct FileUploaderSettings {
 /// It stays uploaded through later reruns until the reader removes it.
 pub fn Ui.file_uploader(mut ui: Ui, label: str, settings: FileUploaderSettings = FileUploaderSettings {}) -> Option<UploadedFile> {
     let .Some(id) = claim_id(mut ui, "file_uploader", label, settings.key) else { return .None }
-    let file = uploaded_file(tab_value(ui, id) ?? "", settings.types)
-    let el = Element { kind: .FileUploader, id, label: label.clone(), choices: settings.types.clone() }
+    let types = file_types(settings.types)
+    let file = uploaded_file(tab_value(ui, id) ?? "", types)
+    let el = Element { kind: .FileUploader, id, label: label.clone(), choices: types }
     if file is .Some(f) {
         el.text = f.name.clone()
         el.value = f.size.to_i64()
@@ -81,9 +93,20 @@ pub fn uploaded_file(value: str, types: Vec<str>) -> Option<UploadedFile> {
     }
     if !types.is_empty() {
         let ext = (std.path.extension(file.name) ?? "").lower()
-        if !types.contains(ext) { return .None }
+        if !file_types(types).contains(ext) { return .None }
     }
     .Some(file)
+}
+
+/// File types as the page and the check use them: lowercase, without a leading dot, empty ones dropped.
+pub fn file_types(types: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in types {
+        // An extension never has a dot in it, so every dot goes: ".csv" becomes "csv".
+        let bare = t.trim().lower().replace(".", "")
+        if !bare.is_empty() { out.push(bare) }
+    }
+    out
 }
 
 /// Optional settings for `progress`.

@@ -15,6 +15,11 @@ priv fn sample() -> Dataset {
     Dataset { name: "sample.csv", path: "sample.csv" }
 }
 
+/// The dataset as a file to read, so errors name it as the reader knows it.
+priv fn Dataset.file(d: Dataset) -> scarlit.UploadedFile {
+    scarlit.UploadedFile { name: d.name.clone(), path: d.path.clone(), size: 0 }
+}
+
 layer App: scarlit.App needs { std.sys.Fs } {
     fn draw(mut ui: scarlit.Ui) {
         let page = ui.navigation(["Data", "Explore", "About"])
@@ -30,12 +35,14 @@ layer App: scarlit.App needs { std.sys.Fs } {
 /// Upload a CSV file, or use the sample, and see it as a table.
 priv fn data_page(mut ui: scarlit.Ui) needs { std.sys.Fs } {
     let types: Vec<str> = ["csv"]
-    if ui.file_uploader("A CSV file", types: types) is .Some(file) {
-        ui.set_state("data", Dataset { name: file.name.clone(), path: file.path.clone() })
+    // The uploader keeps its file while the tab is open, so no file here means none yet, or removed.
+    match ui.file_uploader("A CSV file", types: types) {
+        .Some(file) => ui.set_state("data", Dataset { name: file.name.clone(), path: file.path.clone() })
+        .None => ui.forget_state("data")
     }
     let data: Dataset = ui.state("data", sample())
     if data == sample() { ui.caption("Showing the sample until you upload a file.") }
-    let table = scarlit.read_csv(data.path) catch {
+    let table = data.file().read_csv() catch {
         scarlit.LoadError { message } => {
             ui.error(message)
             return
@@ -48,7 +55,7 @@ priv fn data_page(mut ui: scarlit.Ui) needs { std.sys.Fs } {
 /// One column at a time: how full it is, and its numbers as a chart.
 priv fn explore_page(mut ui: scarlit.Ui) needs { std.sys.Fs } {
     let data: Dataset = ui.state("data", sample())
-    let table = scarlit.read_csv(data.path) catch {
+    let table = data.file().read_csv() catch {
         scarlit.LoadError { message } => {
             ui.error(message)
             return
@@ -141,5 +148,14 @@ test "the explore page shows how full a column is" {
         }
         assert progress.len() == 1
         assert progress[0].text == "2 of 3 cells filled"
+    }
+}
+
+test "removing the upload goes back to the sample" {
+    provide { std.sys.MemFs } {
+        let kept = Dataset { name: "mine.csv", path: ".scarlit/uploads/abc.csv" }
+        let page = page_with(scarlit.Input.empty().keeping("data", kept))
+        assert std.json.encode(page).contains("sample.csv: 3 rows and 2 columns.")
+        assert page.state.get_cloned("data") == .None
     }
 }

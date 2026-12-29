@@ -370,3 +370,22 @@ every function. Each phase ends with a working demo and waits for approval.
 - **Coverage against Streamlit:** 46 of about 115 commands in Streamlit's API reference (read on
   2026-12-29), with the table in the README. The two deeper differences are the rebuild after a code
   change, and no messages from the app in the middle of a rerun.
+
+## Review after v0.3.0 (2026-12-29)
+
+Every browser check from Phases 7 to 10 ran again against the new build and passed. The review found
+and fixed:
+
+- **Upload types:** `types: [".csv"]` or `["CSV"]` silently refused every file. Types are now made
+  lowercase without dots (`scarlit.file_types`), and the page refuses a wrong type itself with a reason,
+  instead of uploading it and showing nothing.
+- **Upload errors named the stored file:** "Row 3 of .scarlit/uploads/e31a...csv". The new
+  `file.read_csv()` names the reader's file. A tab open across a restart, whose upload was cleared,
+  now gets "Could not read sales.csv. Upload it again."
+- **The explorer's Remove** hid the file but kept showing its data; now it goes back to the sample.
+- **Chart numbers clipped:** the thousands commas made "2,397,612" wider than the bar chart's fixed
+  right margin, and "1,000,000" wider than the axis margin. Both margins now grow with their longest number.
+- **The README's chat command** lacked `--timeout 120`, so a real model's first answer, which comes
+  while the model loads, could pass the 10 second limit.
+- **The v0.3.0 macOS build** was cancelled by GitHub because no macOS runner was free. A re-run of
+  that job built it and attached it.

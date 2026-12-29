@@ -647,6 +647,11 @@ pub fn page_html() -> str {
     return { low: first, high: last, list: list };
   }
 
+  // Room on the left for an axis's longest number, such as "1,000,000", and at least the usual 64.
+  function axisRoom(scale) {
+    return Math.max(64, scale.list.reduce(function (a, v) { return Math.max(a, number(v).length); }, 0) * 7 + 14);
+  }
+
   // A blank chart of the given size, with its accessible name.
   function chartSvg(width, height, words) {
     return svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img", "aria-label": words });
@@ -688,6 +693,7 @@ pub fn page_html() -> str {
     });
     var flat = [].concat.apply(area ? [0] : [], lines.map(function (l) { return l.line; }));
     var scale = ticks(Math.min.apply(null, flat), Math.max.apply(null, flat));
+    left = axisRoom(scale);
     function x(i) { return points === 1 ? (left + width - right) / 2 : left + i * (width - left - right) / (points - 1); }
     function y(v) { return top + (scale.high - v) * (height - top - bottom) / (scale.high - scale.low); }
 
@@ -760,6 +766,9 @@ pub fn page_html() -> str {
       var total = 0;
       all.forEach(function (s) { total += s.values[i]; ends.push(stacked ? total : s.values[i]); });
     });
+    // Room on the right for the longest value written at a bar's end, such as "2,397,612".
+    var widest = ends.reduce(function (a, v) { return Math.max(a, number(v).length); }, 0);
+    right = Math.max(64, widest * 7 + 14);
     var low = Math.min.apply(null, ends), high = Math.max.apply(null, ends);
     if (low === high) { high = 1; }
     function x(v) { return left + (v - low) * (width - left - right) / (high - low); }
@@ -804,6 +813,7 @@ pub fn page_html() -> str {
     }
     var across = ticks(Math.min.apply(null, xs), Math.max.apply(null, xs));
     var up = ticks(Math.min.apply(null, ys), Math.max.apply(null, ys));
+    left = axisRoom(up);
     function x(v) { return left + (v - across.low) * (width - left - right) / (across.high - across.low); }
     function y(v) { return top + (up.high - v) * (height - top - bottom) / (up.high - up.low); }
 
@@ -1068,6 +1078,13 @@ pub fn page_html() -> str {
         input.value = "";
         return;
       }
+      var types = node.scTypes || [], dot = file.name.lastIndexOf(".");
+      var ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase() : "";
+      if (types.length && types.indexOf(ext) < 0) {
+        note.textContent = file.name + " is not one of the types this box takes: " + types.join(", ") + ".";
+        input.value = "";
+        return;
+      }
       note.textContent = "Uploading " + file.name + "...";
       fetch("/upload", { method: "POST", body: file,
                          headers: { "Content-Type": "application/octet-stream", "X-Scarlit-Name": encodeURIComponent(file.name) } })
@@ -1086,6 +1103,7 @@ pub fn page_html() -> str {
 
   function updateFileUploader(node, el) {
     node.scId = el.id;
+    node.scTypes = el.choices || [];
     showLabel(node, el);
     var input = node.querySelector("input");
     input.accept = (el.choices || []).map(function (type) { return "." + type; }).join(",");

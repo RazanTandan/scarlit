@@ -69,6 +69,14 @@ test "an upload of a type the uploader does not take is refused" {
     assert uploaded_file(upload_value("Sales.CSV", ".scarlit/uploads/1.csv"), types) != .None
 }
 
+test "upload types may have a dot and capitals" {
+    let types: Vec<str> = [".CSV", " Txt ", "", "."]
+    assert file_types(types) == ["csv", "txt"]
+    let ui = Ui.new(Input.empty().with("file_uploader:Data", upload_value("sales.csv", ".scarlit/uploads/ab12.csv")))
+    assert ui.file_uploader("Data", types: types) != .None
+    assert first_element(ui).choices == ["csv", "txt"]
+}
+
 test "progress is kept between 0 and 1, with its words" {
     let ui = Ui.new(Input.empty())
     ui.progress(0.25, text: "A quarter")
@@ -79,4 +87,24 @@ test "progress is kept between 0 and 1, with its words" {
     assert page.elements[0].text == "A quarter"
     assert page.elements[1].number == 1.0
     assert page.elements[2].number == 0.0
+}
+
+/// The message `f.read_csv()` fails with, or how many rows it read.
+priv fn read_error(f: UploadedFile) -> str needs { std.sys.Fs } {
+    let table = f.read_csv() catch { LoadError { message } => return message }
+    "read ${table.rows.len()} rows"
+}
+
+test "an uploaded CSV is read, and its errors use the reader's name for it" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(".scarlit/uploads")?
+        std.sys.Fs.write(".scarlit/uploads/a1.csv", std.bytes.of_str("A,B\n1,2\n"))?
+        std.sys.Fs.write(".scarlit/uploads/b2.csv", std.bytes.of_str("A,B\n1\n"))?
+        let good = UploadedFile { name: "mine.csv", path: ".scarlit/uploads/a1.csv", size: 8 }
+        assert good.read_csv()?.rows == [["1", "2"]]
+        let bad = UploadedFile { name: "broken.csv", path: ".scarlit/uploads/b2.csv", size: 6 }
+        assert read_error(bad) == "Row 1 of broken.csv has 1 cells, but its first line names 2 columns."
+        let gone = UploadedFile { name: "old.csv", path: ".scarlit/uploads/gone.csv", size: 6 }
+        assert read_error(gone) == "Could not read old.csv. Upload it again."
+    }
 }

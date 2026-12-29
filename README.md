@@ -168,6 +168,7 @@ not fit, such as a series one value short, shows an error that says what to fix.
 | `table.column(name)`, `table.numbers(name)` | One column, as text or as numbers |
 | `table.rows_where(name, value)` | The rows whose cell in that column is `value` |
 | `table.distinct(name)` | Each different value in a column, for a dropdown |
+| `file.read_csv()` | Reads a CSV file from `ui.file_uploader` into a `Table` |
 
 The data helpers fail with one error type, `scarlit.LoadError`, whose message is written to be shown
 with `ui.error`. Two inputs with the same label show an error on the page that asks you to give one of
@@ -252,11 +253,12 @@ has three pages, an upload and a progress bar.
 
 ### Uploads
 
-`ui.file_uploader` gives back the file this tab uploaded, saved in the app's folder. Read it from its `path`:
+`ui.file_uploader` gives back the file this tab uploaded, saved in the app's folder. Read a CSV with
+`file.read_csv()`, whose errors name the file as the reader knows it, or any file from its `path`:
 
 ```blood
 if ui.file_uploader("A CSV file", types: ["csv"]) is .Some(file) {
-    let table = scarlit.read_csv(file.path) catch {
+    let table = file.read_csv() catch {
         scarlit.LoadError { message } => {
             ui.error(message)
             return
@@ -289,7 +291,8 @@ for m in messages {
 
 [examples/chat](examples/chat/chat.blood) talks to a language model on your own computer through
 [Ollama](https://ollama.com), at `127.0.0.1:11434`. With Ollama installed, run `ollama pull llama3.2`,
-then `scarlit run examples/chat`. Without it, the app says so and echoes what you write.
+then `scarlit run examples/chat --timeout 120`: a model can take longer than the usual 10 seconds to
+answer, above all the first time, while it loads. Without Ollama, the app says so and echoes what you write.
 
 ### Loading data once
 
@@ -348,7 +351,7 @@ may do: Scarlit reads its command line (`Env`), writes the page to stdout (`Stdi
 when your app calls `read_csv` (`Fs`).
 
 ```sh
-blood pkg add github:RazanTandan/scarlit@v0.3.0 --path scarlit --caps Env,Fs,Stdio
+blood pkg add github:RazanTandan/scarlit@v0.3.1 --path scarlit --caps Env,Fs,Stdio
 ```
 
 **4. Write the app** in `hello.blood`:
