@@ -138,7 +138,7 @@ Package {
 ```
 
 ```sh
-blood pkg add github:RazanTandan/scarlit@v0.3.1 --path scarlit --caps Env,Fs,Stdio
+blood pkg add github:RazanTandan/scarlit@v0.3.2 --path scarlit --caps Env,Fs,Stdio
 ```
 
 Scarlit reads its command line (`Env`), writes the page to stdout (`Stdio`), and reads files when your
@@ -163,8 +163,9 @@ pub fn main() -> u8 {
 }
 ```
 
-**4. Run it** with `scarlit run .`. Add `--no-browser` to skip opening a browser, or `--timeout 60`
-for reruns that need longer than the default 10 seconds.
+**4. Run it** with `scarlit run .`. Add `--port 8502` to run a second app beside the first,
+`--no-browser` to skip opening a browser, or `--timeout 60` for reruns that need longer than the
+default 10 seconds.
 
 ## How it works
 

@@ -234,6 +234,7 @@ scarlit run path/to/hello.blood  # or one file
 
 | Option | Does |
 |---|---|
+| `--port 8502` | Serves on another port than 8501, so two apps can run at once |
 | `--no-browser` | Serves the page without opening a browser |
 | `--timeout 60` | Lets a rerun take up to 60 seconds before it is stopped (the default is 10), for apps that wait on a language model or a slow file |
 

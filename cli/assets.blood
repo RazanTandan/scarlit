@@ -654,6 +654,30 @@ pub fn page_html() -> str {
     return Math.max(64, scale.list.reduce(function (a, v) { return Math.max(a, number(v).length); }, 0) * 7 + 14);
   }
 
+  // How wide to draw a chart: its box's width, so its text keeps its usual size in a narrow column,
+  // but no wider than 640, which a chart across the page is drawn at and stretched from. A box
+  // that is hidden, such as a closed tab, has no width yet, so it gets 640 until it opens.
+  function chartWidth(node) {
+    var w = Math.floor(node.clientWidth);
+    return w > 0 ? Math.max(280, Math.min(640, w)) : 640;
+  }
+
+  // Draws a chart again when its box changes width: a tab or an expander opening, a column
+  // narrowing, the window resizing. A box taken off the page is no longer watched.
+  var chartBoxes = typeof ResizeObserver === "function" ? new ResizeObserver(function (entries) {
+    entries.forEach(function (entry) {
+      var node = entry.target;
+      if (!node.isConnected) { chartBoxes.unobserve(node); return; }
+      if (chartWidth(node) !== node.scChart.width) { node.scChart.draw(); }
+    });
+  }) : null;
+
+  function watchChart(node, width, draw) {
+    var watched = !!node.scChart;
+    node.scChart = { width: width, draw: draw };
+    if (!watched && chartBoxes) { chartBoxes.observe(node); }
+  }
+
   // A blank chart of the given size, with its accessible name.
   function chartSvg(width, height, words) {
     return svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img", "aria-label": words });
@@ -676,8 +700,9 @@ pub fn page_html() -> str {
     var labels = el.labels || [], all = seriesOf(el), count = all.length, stacked = area && !!el.stacked;
     var points = labels.length;
     var named = count > 1 && count <= 4 && !area;
-    var width = 640, height = 280, left = 64, right = named ? 104 : 16, top = 12, bottom = 36;
+    var width = chartWidth(node), height = 280, left = 64, right = named ? 104 : 16, top = 12, bottom = 36;
     var chart = chartSvg(width, height, (area ? "Area" : "Line") + " chart of " + count + " series and " + points + " labels");
+    watchChart(node, width, function () { drawLines(node, el, area); });
     node.replaceChildren();
     if (count > 1) { node.appendChild(legend(all.map(function (s) { return s.name; }))); }
     node.appendChild(chart);
@@ -700,7 +725,9 @@ pub fn page_html() -> str {
     function y(v) { return top + (scale.high - v) * (height - top - bottom) / (scale.high - scale.low); }
 
     valueAxis(chart, scale, y, left, width - right);
-    var step = Math.ceil(points / 8);
+    // At most 8 labels along the bottom, and fewer in a narrow chart: about one per 56 pixels.
+    var room = Math.max(2, Math.min(8, Math.floor((width - left - right) / 56)));
+    var step = Math.ceil(points / room);
     for (var i = 0; i < points; i += step) {
       chart.appendChild(svgText(x(i), height - bottom + 18, labels[i], "middle"));
     }
@@ -749,13 +776,16 @@ pub fn page_html() -> str {
   // side by side, or stacked end to end. Names sit on the left and values at the bars' ends.
   function updateBarChart(node, el) {
     var labels = el.labels || [], all = seriesOf(el), count = all.length, stacked = !!el.stacked;
-    var names = labels.map(function (name) { return name.length > 28 ? name.slice(0, 27) + "\u2026" : name; });
-    var longest = names.reduce(function (a, name) { return Math.max(a, name.length); }, 0);
     var bar = 18, gap = 2, lanes = stacked ? 1 : count, row = lanes * bar + (lanes - 1) * gap + 8;
-    var top = 8, width = 640, right = 64;
-    var left = Math.min(220, Math.max(48, longest * 7 + 16));
+    var top = 8, width = chartWidth(node), right = 64;
+    // Room on the left for the names: up to 220, and at most 40% of the chart. Longer names are cut.
+    var longest = labels.reduce(function (a, name) { return Math.max(a, name.length); }, 0);
+    var left = Math.min(220, Math.floor(width * 0.4), Math.max(48, longest * 7 + 16));
+    var fits = Math.max(4, Math.floor((left - 16) / 7));
+    var names = labels.map(function (name) { return name.length > fits ? name.slice(0, fits - 1) + "\u2026" : name; });
     var height = top * 2 + Math.max(1, labels.length) * row;
     var chart = chartSvg(width, height, "Bar chart of " + count + " series and " + labels.length + " labels");
+    watchChart(node, width, function () { updateBarChart(node, el); });
     node.replaceChildren();
     if (count > 1) { node.appendChild(legend(all.map(function (s) { return s.name; }))); }
     node.appendChild(chart);
@@ -804,8 +834,9 @@ pub fn page_html() -> str {
   function updateScatterChart(node, el) {
     var xs = el.xs || [], ys = el.values || [], groups = el.labels || [];
     var names = groups.filter(function (g, i) { return groups.indexOf(g) === i; });
-    var width = 640, height = 320, left = 64, right = 16, top = 12, bottom = el.x_title ? 52 : 36;
+    var width = chartWidth(node), height = 320, left = 64, right = 16, top = 12, bottom = el.x_title ? 52 : 36;
     var chart = chartSvg(width, height, "Scatter chart of " + xs.length + " points");
+    watchChart(node, width, function () { updateScatterChart(node, el); });
     node.replaceChildren();
     if (names.length > 1) { node.appendChild(legend(names)); }
     node.appendChild(chart);
@@ -816,6 +847,8 @@ pub fn page_html() -> str {
     var across = ticks(Math.min.apply(null, xs), Math.max.apply(null, xs));
     var up = ticks(Math.min.apply(null, ys), Math.max.apply(null, ys));
     left = axisRoom(up);
+    // The last number along the bottom is centred on the right edge: room for half of it.
+    right = Math.max(16, Math.ceil(number(across.high).length * 3.5) + 6);
     function x(v) { return left + (v - across.low) * (width - left - right) / (across.high - across.low); }
     function y(v) { return top + (up.high - v) * (height - top - bottom) / (up.high - up.low); }
 
@@ -846,19 +879,23 @@ pub fn page_html() -> str {
   }
 
   // Draws one slice per value, clockwise from the top, with a legend that names each slice
-  // and gives its value and share, so a reader never has to match colours alone.
+  // and gives its value and share, so a reader never has to match colours alone. The legend sits
+  // beside the pie, or under it in a chart narrower than 520.
   function updatePieChart(node, el) {
     var labels = el.labels || [], parts = el.values || [];
-    var width = 640, height = 260, cx = 130, cy = 130, r = 110, key = 28;
-    var chart = svg("svg", { viewBox: "0 0 " + width + " " + height, "class": "sc-chart", role: "img",
-                             "aria-label": "Pie chart of " + parts.length + " values" });
+    var width = chartWidth(node), beside = width >= 520, r = 110, key = 28;
+    var cx = beside ? 130 : width / 2, cy = 130;
+    var height = beside ? 260 : 2 * cy + 8 + parts.length * key;
+    var keyLeft = beside ? 280 : 16;
+    var chart = chartSvg(width, height, "Pie chart of " + parts.length + " values");
+    watchChart(node, width, function () { updatePieChart(node, el); });
     node.replaceChildren(chart);
     var total = parts.reduce(function (a, b) { return a + b; }, 0);
     if (total <= 0) {
       chart.appendChild(svgText(width / 2, height / 2, "No data", "middle"));
       return;
     }
-    var angle = -Math.PI / 2, keyTop = height / 2 - parts.length * key / 2;
+    var angle = -Math.PI / 2, keyTop = beside ? height / 2 - parts.length * key / 2 : 2 * cy + 4;
     parts.forEach(function (v, i) {
       var colour = "sc-c" + (i + 1), share = (v / total * 100).toFixed(1) + "%";
       var words = labels[i] + ": " + number(v) + " (" + share + ")";
@@ -870,8 +907,8 @@ pub fn page_html() -> str {
         angle += v / total * 2 * Math.PI;
       }
       var y = keyTop + i * key, entry = svg("g", { "class": "sc-key" });
-      entry.appendChild(svg("rect", { x: 280, y: y + 8, width: 12, height: 12, rx: 3, "class": colour }));
-      var name = svgText(300, y + 18, labels[i], "start");
+      entry.appendChild(svg("rect", { x: keyLeft, y: y + 8, width: 12, height: 12, rx: 3, "class": colour }));
+      var name = svgText(keyLeft + 20, y + 18, labels[i], "start");
       name.setAttribute("class", "sc-name");
       entry.appendChild(name);
       entry.appendChild(svgText(width - 16, y + 18, number(v) + " \u00b7 " + share, "end"));

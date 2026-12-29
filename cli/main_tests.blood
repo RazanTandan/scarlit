@@ -47,3 +47,32 @@ test "--timeout sets how long a rerun may take" {
     assert parse_args(["run", "x", "--timeout", "0"]) == .None
     assert parse_args(["run", "x", "--timeout", "soon"]) == .None
 }
+
+test "--port picks another port, so two apps can run at once" {
+    assert parse_args(["run", "examples/hello"]) == .Some(Command { path: "examples/hello", port: 8501 })
+    assert parse_args(["run", "x", "--port", "8502"]) == .Some(Command { path: "x", port: 8502 })
+    assert parse_args(["run", "x", "--port", "9000", "--no-browser"]) == .Some(Command { path: "x", port: 9000, open_browser: false })
+    assert parse_args(["run", "x", "--port"]) == .None
+    assert parse_args(["run", "x", "--port", "0"]) == .None
+    assert parse_args(["run", "x", "--port", "65536"]) == .None
+    assert parse_args(["run", "x", "--port", "web"]) == .None
+}
+
+test "a busy port suggests the next one" {
+    assert port_in_use_message(8501) == "Could not serve on port 8501. Is another program using it, such as another scarlit? Try --port 8502."
+    assert port_in_use_message(65535).contains("Try --port 65534.")
+}
+
+test "a path that does not exist says so, not that a package.blood is missing" {
+    let message = missing_path_message("examples/sales", .Some("/home/raz/scarlit/examples/sales"))
+    assert message == "examples/sales does not exist (looked for /home/raz/scarlit/examples/sales/examples/sales). Run scarlit from the folder that holds it, or give its full path."
+    assert missing_path_message("apps/gone", .None) == "apps/gone does not exist. Run scarlit from the folder that holds it, or give its full path."
+}
+
+test "the message for a path that cannot run depends on whether it exists" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("apps/empty")?
+        assert no_app_message("apps/empty", .None).contains("no package.blood")
+        assert no_app_message("apps/gone", .None).contains("apps/gone does not exist")
+    }
+}

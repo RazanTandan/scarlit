@@ -389,3 +389,18 @@ and fixed:
   while the model loads, could pass the 10 second limit.
 - **The v0.3.0 macOS build** was cancelled by GitHub because no macOS runner was free. A re-run of
   that job built it and attached it.
+
+## v0.3.2: fixes from a new-user test (2026-12-29)
+
+A run through the README on a fresh Ubuntu 24.04 (WSL) found three problems in Scarlit itself:
+
+- **`--port <number>`** (1 to 65535, default 8501). Every app used 8501, so a second app failed. A busy
+  port now says which `--port` to try next.
+- **Charts in columns kept their text size.** A chart was drawn 640 wide and stretched to its box, so
+  in a half-width column its labels shrank to half size. Charts are now drawn at their box's width, up
+  to 640, so a chart across the page is unchanged. A `ResizeObserver` draws a chart again when its box
+  changes width: a tab or an expander opening, the window resizing. Below 520 a pie's legend moves
+  under it, and a bar chart's names take at most 40% of its width. The scatter chart's right margin
+  now fits its last number, which could be cut off before.
+- **A path that does not exist says so,** with the folder it looked in where the shell gives one
+  (`PWD`, on Linux and macOS), instead of "there is no package.blood next to it".
