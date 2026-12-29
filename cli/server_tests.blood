@@ -160,6 +160,13 @@ test "the page asks the Dark Reader extension not to repaint its own dark theme"
     assert page_html().contains("<meta name=\"darkreader-lock\">")
 }
 
+test "the page has the Scarlit logo as its tab icon, written into the page" {
+    let page = page_html()
+    assert page.contains("<link rel=\"icon\" href=\"data:image/svg+xml,<svg ")
+    // A data URL must write # as %23.
+    assert page.contains("fill='%232b100d'")
+}
+
 test "only pages on this computer may show the page in a frame" {
     provide { Builds.AtVersion(7), Rerun.Echo, Uploads.Named, Server(8501) } {
         let r = http.call(.Get, "/", LOCAL)

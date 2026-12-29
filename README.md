@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.svg" width="112" height="112" alt="The Scarlit logo: a pixel flame whose core is three rising bars">
+
 # Scarlit
 
 **Turn a short [Blood](https://github.com/anomalyco/blood) file into an interactive web app.**

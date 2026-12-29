@@ -1,10 +1,11 @@
 # Tools
 
-Scripts for the README's demo material. Scarlit itself does not use them.
+Scripts for the README's demo material and the logo. Scarlit itself does not run them.
 
 | File | Does |
 |---|---|
 | `make-sales.mjs` | Writes the dashboard example's made-up `sales.csv`. The same seed always gives the same file. |
+| `make-logo.mjs` | Draws the logo into `docs/logo.svg` and prints the `<link rel="icon">` line for the page in `cli/assets.blood`. Run it with `node tools/make-logo.mjs`. |
 | `demo-video/record.mjs` | Records the demo video from the real apps: real clicks, a real edit and save, and the real rebuild. |
 | `demo-video/studio.html` | The page the video is recorded in: the app's code on the left and the app on the right. |
 
