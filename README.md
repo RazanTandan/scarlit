@@ -3,6 +3,9 @@
 # Scarlit
 
 **Turn a short [Blood](https://github.com/anomalyco/blood) file into an interactive web app.**
+Inputs, charts, tables, pages, file uploads and chat, with no HTML, CSS or JavaScript to write.
+
+Scarlit is inspired by [Streamlit](https://streamlit.io), not affiliated with it.
 
 [![CI](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml/badge.svg)](https://github.com/RazanTandan/scarlit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/RazanTandan/scarlit)](https://github.com/RazanTandan/scarlit/releases/latest)
@@ -16,9 +19,6 @@
 <sub>Filters rerun the page, and saving the file rebuilds it in under two seconds. [Watch the 45-second video](docs/scarlit-demo.mp4).</sub>
 
 </div>
-
-Inputs, charts, tables, pages, file uploads and chat, with no HTML, CSS or JavaScript to write.
-Scarlit is inspired by [Streamlit](https://streamlit.io), not affiliated with it.
 
 ```blood
 namespace sales
