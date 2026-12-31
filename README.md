@@ -13,6 +13,7 @@ Scarlit is inspired by [Streamlit](https://streamlit.io), not affiliated with it
 [![Release](https://img.shields.io/github/v/release/RazanTandan/scarlit)](https://github.com/RazanTandan/scarlit/releases/latest)
 ![Blood 0.0.25](https://img.shields.io/badge/Blood-0.0.25-c92a2a)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/razantandan/scarlit.svg)](https://bloodpkg.org/pkg/razantandan/scarlit/)
 
 [Quick start](#quick-start) · [Examples](#examples) · [Reference](docs/reference.md) · [Your own app](#use-it-in-your-own-project) · [How it works](#how-it-works)
 
